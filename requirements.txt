@@ -6,6 +6,7 @@ PySide6-Essentials>=6.8
 requests>=2.32
 anthropic>=2.25
 keyring>=25
+llama-cpp-python>=0.3.38
 pyobjc-framework-Cocoa>=11; sys_platform == "darwin"
 pyobjc-framework-Quartz>=11; sys_platform == "darwin"
 pillow>=11

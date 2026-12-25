@@ -7,6 +7,7 @@ from .base import Backoff, CachedTranslator, PoliteTranslator, RateLimited, Tran
 from .claude import ClaudeTranslator
 from .deepl import DeepLTranslator
 from .google import GoogleTranslator
+from .local import MODEL, LocalTranslator, parse_names
 
 
 @dataclass(frozen=True)
@@ -16,11 +17,15 @@ class Engine:
     label: str       # dòng trong danh sách chọn
     needs_key: bool
     build: Callable[[Settings], object]
+    prepare: Callable[[], None] | None = None  # việc nặng cần làm trước ở luồng nền
+    release: Callable[[], None] | None = None  # trả lại bộ nhớ khi không dùng nữa
 
 
 ENGINES = {e.id: e for e in (
     Engine("google", "Google Translate", "Google Translate (không cần khoá)", False,
            lambda s: GoogleTranslator()),
+    Engine("local", "Hy-MT3", "Hy-MT3 (chạy trên máy, không gửi chữ đi)", False,
+           lambda s: LocalTranslator(parse_names(s.names)), MODEL.load, MODEL.unload),
     Engine("deepl", "DeepL", "DeepL (cần khoá API)", True,
            lambda s: DeepLTranslator(load_api_key("deepl"))),
     Engine("claude", "Claude", "Claude (cần khoá API)", True,

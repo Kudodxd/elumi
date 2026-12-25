@@ -3,7 +3,7 @@ import threading
 
 from PySide6.QtCore import QObject, QRect, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import capture, config
@@ -94,6 +94,9 @@ class ControlWindow(QWidget):
         self.form.addRow("Model Claude", self.model)
         self.form.addRow("Khoá API", key_row)
         self.key_row = key_row
+        self.names_button = QPushButton("Sửa bảng tên…")
+        self.names_button.clicked.connect(self._edit_names)
+        self.form.addRow("Tên riêng", self.names_button)
 
         self.privacy = QLabel()
         self.privacy.setWordWrap(True)
@@ -123,8 +126,10 @@ class ControlWindow(QWidget):
         engine = ENGINES[self.settings.engine]
         self.form.setRowVisible(self.model, engine.id == "claude")
         self.form.setRowVisible(self.key_row, engine.needs_key)
+        self.form.setRowVisible(self.names_button, engine.id == "local")
         self.key.clear()
         self.privacy.setText(
+            "Chữ được đọc và dịch ngay trên máy, không gửi đi đâu." if engine.id == "local" else
             "Chữ được đọc ngay trên máy. Chỉ phần chữ đọc được, không phải hình ảnh, gửi tới "
             f"{engine.name} để dịch.")
         self.adjustSize()
@@ -135,6 +140,13 @@ class ControlWindow(QWidget):
         self.settings.claude_model = self.model.text().strip() or config.DEFAULT_CLAUDE_MODEL
         self._refresh_engine()
         self.changed.emit()
+
+    def _edit_names(self):
+        text, ok = QInputDialog.getMultiLineText(
+            self, "Bảng tên riêng", "Mỗi dòng một tên, ví dụ: 白月 = Bạch Nguyệt", self.settings.names)
+        if ok:
+            self.settings.names = text
+            self.changed.emit()
 
     def _save_key(self):
         if not self.key.text().strip():
@@ -161,6 +173,8 @@ class ControlWindow(QWidget):
 
 
 class Controller(QObject):
+    engine_ready = Signal(str, str)  # bộ dịch, lỗi nếu có
+
     def __init__(self, settings=None, capturer=None, has_permission=capture.has_permission,
                  translator_factory=make_translator):
         super().__init__()
@@ -178,6 +192,8 @@ class Controller(QObject):
         self.window.start.connect(self.choose_region)
         self.window.stop.connect(self.stop_live)
         self.window.changed.connect(self._settings_changed)
+        self.engine_ready.connect(self._engine_ready)
+        self._prepared = None
 
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip("Màn Dịch")
@@ -201,6 +217,34 @@ class Controller(QObject):
         if not granted and ask_permission:
             capture.request_permission()  # macOS tự hiện hộp thoại của nó
         threading.Thread(target=self.live_ocr.load, daemon=True).start()
+        self._prepare_engine()
+
+    def _prepare_engine(self):
+        """Mở sẵn model ở luồng nền; đổi sang bộ dịch khác thì trả lại bộ nhớ."""
+        name = self.settings.engine
+        if name == self._prepared:
+            return
+        old, self._prepared = self._prepared, name
+        self.window.status.setText("")
+        prepare = ENGINES[name].prepare
+        if prepare:
+            self.window.status.setText(f"Đang mở model {ENGINES[name].name}…")
+
+        def work():
+            if old and ENGINES[old].release:
+                ENGINES[old].release()
+            if prepare:
+                try:
+                    prepare()
+                    self.engine_ready.emit(name, "")
+                except TranslateError as e:
+                    self.engine_ready.emit(name, str(e))
+
+        threading.Thread(target=work, name="mo-model", daemon=True).start()
+
+    def _engine_ready(self, name: str, error: str):
+        if name == self.settings.engine:
+            self.window.status.setText(error or f"Model {ENGINES[name].name} đã sẵn sàng.")
 
     def show_window(self):
         self.window.set_permission(self.has_permission())
@@ -210,6 +254,7 @@ class Controller(QObject):
 
     def _settings_changed(self):
         self._translator = None
+        self._prepare_engine()
         try:
             config.save_settings(self.settings)
         except OSError as e:
@@ -341,6 +386,9 @@ class Controller(QObject):
         self.close_in_place()
         self._close_selectors()
         self.tray.hide()
+        for engine in ENGINES.values():
+            if engine.release:
+                engine.release()
 
 
 def create_app(argv) -> QApplication:

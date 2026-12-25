@@ -14,7 +14,7 @@ API_KEYS = {
     "deepl": ("deepl-api-key", "DEEPL_API_KEY"),
 }
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
-ENGINES = ("google", "deepl", "claude")
+ENGINES = ("google", "local", "deepl", "claude")
 
 
 @dataclass
@@ -23,6 +23,7 @@ class Settings:
     target: str = DEFAULT_TARGET
     claude_model: str = DEFAULT_CLAUDE_MODEL
     font_size: int = 24
+    names: str = ""  # bảng tên riêng cho model trên máy, mỗi dòng “白月 = Bạch Nguyệt”
 
     def __post_init__(self):
         if self.engine not in ENGINES:
@@ -33,6 +34,8 @@ class Settings:
             self.claude_model = DEFAULT_CLAUDE_MODEL
         if not isinstance(self.font_size, int) or not 10 <= self.font_size <= 72:
             self.font_size = 24
+        if not isinstance(self.names, str):
+            self.names = ""
 
 
 def settings_path() -> Path:
