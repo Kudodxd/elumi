@@ -298,22 +298,38 @@ def test_toggle_live_uses_last_region_then_stops(qapp, make, monkeypatch):
 
 def test_scan_slows_down_when_nothing_changes():
     s = LiveSession(None, None, None, Rect(0, 0, 1, 1), "vi")
-    paces = [s._pace(q) for q in (0, 1.4, 1.5, 9, 10, 600)]
-    assert paces == [0.25, 0.25, 0.4, 0.4, 0.6, 0.6]
+    assert [s._pace(q, False) for q in (0, 1.4, 1.5, 9, 10, 600)] == [0.25, 0.25, 0.4, 0.4, 0.6, 0.6]
+    assert [s._pace(q, True) for q in (0, 9, 10)] == [0.25, 0.25, 0.4]
 
 
-def test_quiet_screen_is_scanned_less_and_change_is_still_caught(qapp, make, monkeypatch):
-    monkeypatch.setattr(LiveSession, "SLOWER", ((0.6, 0.5),))
-    a, b = subtitle_image(["We should leave right now."]), subtitle_image(["Wait for me outside."])
+class MovingScene(FakeCapturer):
+    """Phụ đề đứng yên, nền phía sau đổi ở mỗi khung hình."""
+
+    def __init__(self, text):
+        self.show(text)
+
+    def show(self, text):
+        self.count, self.frames = 0, [subtitle_image([text], busy=True, seed=i) for i in range(6)]
+
+    def grab(self, region):
+        self.count += 1
+        return self.frames[self.count % len(self.frames)]
+
+
+def test_still_subtitle_over_moving_scene_is_read_less_but_change_is_caught_at_once(qapp, make, monkeypatch):
+    monkeypatch.setattr(LiveSession, "SLOWER", ((0.5, 30.0),))  # nếu chỉ chờ tới lượt đọc thì không kịp
     tr = FakeTranslator()
-    c = make([a], translator=tr)
+    c = make([], translator=tr)
+    c.capturer = MovingScene("We should leave right now.")
     c.start_live(QRect(100, 500, 600, 80), tr)
+    reads, read = [], c.session.ocr.read
+    monkeypatch.setattr(c.session.ocr, "read", lambda *a: reads.append(1) or read(*a))
     assert wait_until(qapp, lambda: len(tr.calls) == 1, 10)
     wait_until(qapp, lambda: False, 1.0)
-    before = c.capturer.count
-    wait_until(qapp, lambda: False, 2.0)
-    assert c.capturer.count - before <= 5
-    c.capturer.frames = [b]
+    before, looks = len(reads), c.capturer.count
+    wait_until(qapp, lambda: False, 1.5)
+    assert len(reads) == before and c.capturer.count - looks >= 4
+    c.capturer.show("Wait for me outside.")
     assert wait_until(qapp, lambda: len(tr.calls) == 2, 3)
 
 

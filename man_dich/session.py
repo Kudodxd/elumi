@@ -23,6 +23,26 @@ def frame_changed(a, b, threshold: int = 10) -> bool:
     return a is None or int(np.abs(a - b).max()) > threshold
 
 
+def text_crops(bgr: np.ndarray, lines) -> list:
+    """Ảnh nhỏ của từng dòng chữ vừa đọc, để biết chữ đổi mà chưa cần đọc lại."""
+    crops = []
+    for l in lines:
+        x0, y0, x1, y1 = max(0, int(l.x0)), max(0, int(l.y0)), int(l.x1), int(l.y1)
+        crop = bgr[y0:y1, x0:x1]
+        if crop.shape[0] < 4 or crop.shape[1] < 4:
+            continue
+        size = max(8, round(crop.shape[1] * 24 / crop.shape[0])), 24
+        small = cv2.cvtColor(cv2.resize(crop, size, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        crops.append(small.astype(np.float32) - small.mean())
+    return crops
+
+
+def text_changed(old: list, new: list, alike: float = 0.7) -> bool:
+    """Chữ có viền nên nổi hơn nền: nền chạy phía sau thì hai ảnh vẫn khớp, chữ đổi thì không."""
+    return any(float((a * b).sum()) < alike * float(np.sqrt((a * a).sum() * (b * b).sum()) + 1e-6)
+               for a, b in zip(old, new))
+
+
 class LiveSession(QObject):
     """Một luồng đọc chữ, vài luồng dịch: mạng chậm không làm lỡ phụ đề.
 
@@ -40,8 +60,10 @@ class LiveSession(QObject):
     WORKERS = 3
     SURE_SCORE = 0.95              # câu trọn vẹn đọc chắc từ mức này thì nhận ngay
     FAST_INTERVAL = 0.12           # đang chờ xác nhận câu mới
-    # Chữ đứng yên hoặc vùng trống đã lâu chừng này giây thì quét thưa ra.
+    # Chữ đứng yên đã lâu chừng này giây thì đọc lại thưa ra. Vẫn nhìn vùng chữ đều
+    # đặn (rẻ hơn đọc nhiều), thấy chữ đổi là đọc ngay nên câu mới không bị chậm.
     SLOWER = ((10.0, 0.6), (1.5, 0.4))
+    SLOWER_EMPTY = ((10.0, 0.4),)  # vùng trống thì không có gì để nhìn, chỉ thưa ra chút ít
 
     def __init__(self, capturer, ocr, translator, region: Rect, target: str, interval: float = 0.25):
         super().__init__()
@@ -87,27 +109,35 @@ class LiveSession(QObject):
         self._emit(self.cleared)  # câu cũ có thể đã tắt trong lúc dừng; còn thì sẽ hiện lại ngay
         self._paused.clear()
 
-    def _pace(self, quiet: float) -> float:
-        return next((wait for after, wait in self.SLOWER if quiet >= after), self.interval)
+    def _pace(self, quiet: float, empty: bool) -> float:
+        steps = self.SLOWER_EMPTY if empty else self.SLOWER
+        return next((wait for after, wait in steps if quiet >= after), self.interval)
 
     def _read_loop(self):
         tracker, last_sig, text, sure = SubtitleTracker(), None, "", False
-        style = SubtitleStyle()
-        quiet_since = time.monotonic()
+        style, lines, crops = SubtitleStyle(), [], []
+        quiet_since, last_read = time.monotonic(), 0.0
         while not self._stop.is_set():
             if self._paused.is_set():
                 # Lúc chạy tiếp thì đọc lại từ đầu, câu cũ đã có trong bộ nhớ đệm.
                 tracker, last_sig, text, sure = SubtitleTracker(), None, "", False
+                lines, crops, last_read = [], [], 0.0
                 quiet_since = time.monotonic()
                 self._stop.wait(0.1)
                 continue
             started = time.monotonic()
-            pause = self._pace(started - quiet_since)
+            pace = self._pace(started - quiet_since, not lines)
+            pause = min(pace, self.interval) if lines else pace
             try:
                 frame = self.capturer.grab(self.region)
                 sig = frame_signature(frame)
                 if frame_changed(last_sig, sig):
-                    lines, last_sig = self.ocr.read(frame, style), sig
+                    waiting = tracker.settling or started - last_read >= pace - 0.02
+                    if not waiting and not text_changed(crops, text_crops(frame, lines)):
+                        self._stop.wait(max(0.02, pause - (time.monotonic() - started)))
+                        continue
+                    lines, last_sig, last_read = self.ocr.read(frame, style), sig, started
+                    crops = text_crops(frame, lines)
                     text = lines_to_text(lines)
                     sure = looks_complete(text) and min(l.score for l in lines) >= self.SURE_SCORE
                 event = tracker.feed(text, sure)

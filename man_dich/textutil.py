@@ -216,8 +216,8 @@ class SubtitleTracker:
     câu dài thì bỏ qua hẳn (xem compare).
     """
 
-    def __init__(self, stable=2, near_stable=3, blank=2, max_wait=8):
-        self.stable, self.near_stable = stable, near_stable
+    def __init__(self, stable=2, near_stable=3, blank=2, max_wait=8, part_stable=6):
+        self.stable, self.near_stable, self.part_stable = stable, near_stable, part_stable
         self.blank, self.max_wait = blank, max_wait
         self._current = ""
         self._blank_count = 0
@@ -262,7 +262,10 @@ class SubtitleTracker:
         self._candidate = text
         self._waited = 0 if close else self._waited + 1
 
-        needed = self.near_stable if close else 1 if sure else self.stable
+        # Chỉ còn một phần của câu đang hiện: thường là máy đọc sót một dòng hoặc một
+        # khúc trong chốc lát, nên phải thấy lâu hơn mới tin là phụ đề đã đổi.
+        part = bool(self._current) and normalize(text) in normalize(self._current)
+        needed = self.part_stable if part else self.near_stable if close else 1 if sure else self.stable
         if self._count >= needed or self._waited >= self.max_wait:
             self._current = text
             self._reset_candidate()

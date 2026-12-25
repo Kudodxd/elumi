@@ -131,3 +131,14 @@ def test_settling_only_while_waiting_for_confirmation():
         t.feed(text)
         seen.append(t.settling)
     assert seen == [True, False, False, True, False, False]
+
+
+def test_part_of_current_line_needs_longer_proof():
+    """OCR đọc sót dòng dưới trong một khung hình: không dịch nửa câu."""
+    t = SubtitleTracker()
+    full = "関数は知識であり、知識は力です。実際、関数はスーパーパワーなのです。"
+    assert t.feed(full, True) == full
+    assert t.feed("関数は知識であり、知識は力です。", True) is None and t.settling
+    assert t.feed(full, True) is None and not t.settling
+    # Phụ đề thật sự ngắn lại thì vẫn được nhận, chỉ chậm hơn chút.
+    assert [t.feed("関数は知識であり、知識は力です。", True) for _ in range(6)][-1] == "関数は知識であり、知識は力です。"

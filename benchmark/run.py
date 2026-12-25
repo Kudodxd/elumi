@@ -8,11 +8,13 @@ lượt vì dùng chung một màn hình.
 import argparse
 import http.server
 import json
+import os
 import subprocess
 import threading
 import time
 from functools import partial
 
+import Quartz
 from chrome import Chrome
 from common import CLIPS, DATA, HERE, RUNS, parse_srt, window
 from youtube import open_video, seek, strip_box
@@ -125,6 +127,11 @@ def play_youtube(clip, chrome, app, engine):
     return {"clip": clip["id"], "engine": engine, "rect": rect, "cues": cues, "shown": shown, **result}
 
 
+def locked() -> bool:
+    session = Quartz.CGSessionCopyCurrentDictionary() or {}
+    return bool(session.get("CGSSessionScreenIsLocked")) or bool(Quartz.CGDisplayIsAsleep(Quartz.CGMainDisplayID()))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("name")
@@ -136,6 +143,9 @@ def main():
              if (c["id"] in only if only else c["set"] in "AB" and c.get("start") is not None)]
     out = RUNS / args.name
     out.mkdir(parents=True, exist_ok=True)
+    if locked():
+        raise SystemExit("Màn hình đang khoá hoặc tắt nên không phát video được. Mở khoá máy rồi chạy lại.")
+    awake = subprocess.Popen(["caffeinate", "-d", "-w", str(os.getpid())])  # giữ màn hình sáng tới khi chạy xong
     app, page = App(), serve()
     chrome = Chrome(page)
     try:
@@ -159,6 +169,7 @@ def main():
     finally:
         chrome.close()
         app.close()
+        awake.terminate()
 
 
 if __name__ == "__main__":
