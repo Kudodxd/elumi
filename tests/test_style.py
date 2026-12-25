@@ -20,8 +20,8 @@ def sub(width, y=200, h=40, centre=750):
     return centre - width / 2, y - h, centre + width / 2, y
 
 
-def taught(clock=lambda: 0.0, extra=()):
-    s = SubtitleStyle(clock)
+def taught(extra=()):
+    s = SubtitleStyle()
     for w in (500, 300, 640, 420):
         s.select([sub(w), *extra], 1.2)
         s.learn()
@@ -70,23 +70,30 @@ def test_left_aligned_dialogue_is_not_filtered():
         s.learn()
 
 
-def test_new_video_with_other_style_is_learned_again():
-    now = [0.0]
-    s = taught(lambda: now[0])
-    other = [(300, 60, 700, 110)]
-    assert s.select(other, 1.2) == []
-    now[0] = 13.0
-    assert s.select(other, 1.2) == other and s.known is None
+@pytest.mark.parametrize("moved", [(60, 160, 620, 200), (900, 160, 1440, 200), (300, 20, 1200, 90), (600, 30, 900, 52)],
+                         ids=["trái", "phải", "to", "nhỏ"])
+def test_real_subtitle_that_moves_or_changes_size_is_kept(moved):
+    label = (20, 100, 260, 125)
+    s = taught(extra=[label])
+    s.select([sub(560), label], 1.2)
+    assert s.select([label], 1.2) == []
+    assert s.select([label, moved], 1.2) == [moved]
 
 
-def frame(text, step, scene=True):
+def test_scene_text_that_was_never_seen_with_a_subtitle_is_kept():
+    s = taught()
+    assert s.select([(20, 30, 300, 55)], 1.2) == [(20, 30, 300, 55)]
+
+
+def frame(text, step, scene=True, x=None, y=196, size=40, fill="white", stroke="black"):
     im = Image.new("RGB", (W, H), (70 + step * 9, 80, 95))
     d = ImageDraw.Draw(im)
-    for words, x, y, size in SCENE if scene else ():  # cảnh trôi ngang dần
-        d.text((x + step * 6, y), words, font=ImageFont.truetype(FONT, size), fill=(250, 245, 225))
-    f = ImageFont.truetype(FONT, 40)
+    for words, sx, sy, points in SCENE if scene else ():  # cảnh trôi ngang dần
+        d.text((sx + step * 6, sy), words, font=ImageFont.truetype(FONT, points), fill=(250, 245, 225))
+    f = ImageFont.truetype(FONT, size)
     if text:
-        d.text(((W - d.textlength(text, font=f)) / 2, 196), text, font=f, fill="white", stroke_width=4, stroke_fill="black")
+        x = (W - d.textlength(text, font=f)) / 2 if x is None else x
+        d.text((x, y), text, font=f, fill=fill, stroke_width=4, stroke_fill=stroke)
     return np.array(im)[:, :, ::-1].copy()
 
 
@@ -106,3 +113,16 @@ def test_subtitles_over_signs_and_name_tags(ocr):
         plain_right += normalize(lines_to_text(ocr.read(im))) == normalize(text)
     assert (plain_right, right) == (0, 5)
     assert ocr.read(frame("", 3), style) == []
+
+
+@pytest.mark.parametrize("look", [dict(fill=(255, 230, 0)), dict(fill="black", stroke="white"), dict(y=8), dict(size=66, y=165),
+                                  dict(size=24), dict(x=60), dict(x=760)],
+                         ids=["vàng", "chữ đen", "lên trên", "to", "nhỏ", "trái", "phải"])
+def test_change_of_look_never_loses_a_subtitle(ocr, look):
+    style = SubtitleStyle()
+    for i, text in enumerate(SUBS[:5]):
+        ocr.read(frame(text, i, scene=False), style)
+        style.learn()
+    assert style.known
+    for text in SUBS[5:]:
+        assert normalize(lines_to_text(ocr.read(frame(text, 1, scene=False, **look), style))) == normalize(text)

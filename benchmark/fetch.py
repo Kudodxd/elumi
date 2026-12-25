@@ -48,7 +48,12 @@ def main():
         if path.exists():
             continue
         title = urllib.parse.quote(f"TimedText:{file}.{code}.srt")
-        path.write_bytes(get(f"https://commons.wikimedia.org/w/index.php?title={title}&action=raw"))
+        try:
+            path.write_bytes(get(f"https://commons.wikimedia.org/w/index.php?title={title}&action=raw"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and code == "vi":  # không phải video nào cũng có bản tiếng Việt
+                continue
+            raise
         print(path.name, path.stat().st_size, flush=True)
         time.sleep(1.5)
 

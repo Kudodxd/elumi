@@ -2,11 +2,16 @@
 
 Phụ đề của một video có cùng cỡ chữ, cùng trục giữa và cùng độ cao, còn bề rộng
 thì đổi theo từng câu. Chữ trong cảnh không có đủ các dấu hiệu đó; nhãn đứng yên
-thì bề rộng không đổi. Chữ của cảnh nằm sát ngay cạnh phụ đề, bị bộ dò gộp chung
-một khung, thì cách này không tách được. Vùng do người dùng kéo tay nên trục giữa phải học, không
+thì bề rộng không đổi. Vùng do người dùng kéo tay nên trục giữa phải học, không
 thể coi là giữa vùng. Chưa học được thì giữ nguyên mọi chữ.
+
+Bỏ nhầm phụ đề thật tệ hơn đọc thừa, nên chỉ bỏ những chữ từng hiện cùng lúc với
+một câu đúng kiểu. Chữ mới hiện mà không đúng kiểu thì vẫn giữ: đó có thể là phụ
+đề dời sang chỗ khác hoặc đổi cỡ.
+
+Không tách được chữ của cảnh nằm sát ngay cạnh phụ đề, vì bộ dò gộp cả hai vào
+một khung.
 """
-import time
 from collections import deque
 
 from .textutil import merge_rows, v_overlap
@@ -26,12 +31,12 @@ def _union(boxes):
 
 class SubtitleStyle:
     SAMPLES, ENOUGH = 12, 3
-    FORGET = 12.0  # giây có chữ mà không chữ nào đúng kiểu: chắc đã đổi video
+    REMEMBER = 8  # số lần đọc còn nhớ một chữ của cảnh sau khi không thấy nó nữa
 
-    def __init__(self, clock=time.monotonic):
-        self._clock = clock
+    def __init__(self):
         self._samples = deque(maxlen=self.SAMPLES)
-        self._frame, self._lost_since = [], None
+        self._frame = []
+        self._scene = []  # [khung, số lần đọc chưa thấy lại]
         self.known = None  # (trục giữa, cỡ chữ, đáy dòng dưới cùng)
 
     def select(self, boxes, gap: float):
@@ -40,16 +45,18 @@ class SubtitleStyle:
         if self.known is None or not self._frame:
             return self._frame
         chosen = self._match(self._frame)
-        now = self._clock()
-        if chosen:
-            self._lost_since = None
-        elif self._lost_since is None:
-            self._lost_since = now
-        elif now - self._lost_since > self.FORGET:
-            self._samples.clear()
-            self.known = self._lost_since = None
-            return self._frame
-        return merge_rows(chosen, gap)
+        rest = [b for b in self._frame if b not in chosen]
+        if not chosen:
+            rest = [b for b in rest if any(self._same(b, old) for old, _ in self._scene)]
+        self._scene = [[b, 0] for b in rest] + [
+            [old, age + 1] for old, age in self._scene
+            if age < self.REMEMBER and not any(self._same(b, old) for b in rest)]
+        return [b for b in self._frame if b not in rest]
+
+    @staticmethod
+    def _same(a, b) -> bool:
+        """Cùng một chữ của cảnh, cho phép trôi nhẹ. Câu phụ đề khác thì bề rộng khác."""
+        return max(abs(x - y) for x, y in zip(a, b)) < 0.5 * _height(b)
 
     def learn(self):
         """Gọi khi vừa nhận một câu mới; dùng các khung của lần đọc gần nhất."""
