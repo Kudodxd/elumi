@@ -35,6 +35,8 @@ def source_lines():
             texts = [c.text for c in window(parse_srt(data), clip["start"], clip["length"])]
         texts = [one_line(t) for t in texts]
         for i, text in enumerate(texts):
+            if "-->" in text:  # file phụ đề gốc bị lỗi, câu dính cả mã thời gian
+                continue
             yield clip["id"], i, text, tuple(texts[max(0, i - KEEP):i])
 
 
