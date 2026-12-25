@@ -9,7 +9,7 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from .capture import CaptureError, PermissionMissing, Rect
-from .textutil import Block, SubtitleTracker, group_blocks, lines_to_text
+from .textutil import Block, SubtitleTracker, group_blocks, lines_to_text, looks_complete
 from .translators import TranslateError
 
 
@@ -37,6 +37,7 @@ class LiveSession(QObject):
     failed = Signal(str, bool)      # thông báo, có phải dừng hẳn không
 
     WORKERS = 3
+    SURE_SCORE = 0.95              # câu trọn vẹn đọc chắc từ mức này thì nhận ngay
     FAST_INTERVAL = 0.12
 
     def __init__(self, capturer, ocr, translator, region: Rect, target: str, interval: float = 0.25):
@@ -71,7 +72,7 @@ class LiveSession(QObject):
                 t.join(timeout)
 
     def _read_loop(self):
-        tracker, last_sig, text = SubtitleTracker(), None, ""
+        tracker, last_sig, text, sure = SubtitleTracker(), None, "", False
         while not self._stop.is_set():
             started = time.monotonic()
             pause = self.interval
@@ -79,8 +80,10 @@ class LiveSession(QObject):
                 frame = self.capturer.grab(self.region)
                 sig = frame_signature(frame)
                 if frame_changed(last_sig, sig):
-                    text, last_sig = lines_to_text(self.ocr.read(frame)), sig
-                event = tracker.feed(text)
+                    lines, last_sig = self.ocr.read(frame), sig
+                    text = lines_to_text(lines)
+                    sure = looks_complete(text) and min(l.score for l in lines) >= self.SURE_SCORE
+                event = tracker.feed(text, sure)
                 if event is not None:
                     self._submit(event)
                 if tracker.settling:

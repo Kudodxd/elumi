@@ -1,5 +1,6 @@
 """Ghép dòng, gom đoạn và so sánh văn bản đọc được từ OCR."""
 import difflib
+import re
 import unicodedata
 from dataclasses import dataclass
 
@@ -112,18 +113,94 @@ def similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
+SAME, WOBBLE, NEAR, CHANGE = "same", "wobble", "near", "change"
+SHORT = 10  # câu ngắn hơn chừng này ký tự: khác một chữ cũng là câu khác
+
+_NEGATION = re.compile(
+    r"\b(?:not|no|never|none|cannot|non|ne|pas|jamais|nunca|nein|nicht|kein\w*|không|chưa|chẳng|đừng)\b|n't\b"
+    r"|[不没沒別别无無未非勿]|ない|なく|なか|ません|ずに|안|않|못|없")
+
+
+# Chữ Hán chỉ số, ngôi xưng và phương hướng: đổi một chữ là đổi nghĩa.
+_KEY_HAN = re.compile("[一二两三四五六七八九十百千万億亿半我你您他她它咱私僕俺君彼上下左右前后後来來去男女父母]")
+
+
+def meaning_marks(text: str) -> tuple:
+    """Những thứ nhỏ nhưng đổi nghĩa: con số, dấu hỏi, từ phủ định, ngôi xưng."""
+    text = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    return (tuple(re.findall(r"\d+", text)), "?" in text, len(_NEGATION.findall(text)),
+            tuple(_KEY_HAN.findall(text)))
+
+
+# Các chữ OCR hay đọc lẫn vì hình gần như nhau.
+_LOOKALIKE = str.maketrans("ilj|!oヘベペリぁぃぅぇぉっゃゅょァィゥェォッャュョぱぴぷぺぽパピプポ",
+                           "11111oへべべりあいうえおつやゆよアイウエオツヤユヨばびぶべぼバビブボ")
+
+
+def _fold(text: str) -> str:
+    text = "".join(c for c in unicodedata.normalize("NFD", text) if not "\u0300" <= c <= "\u036f")
+    text = unicodedata.normalize("NFC", text).translate(_LOOKALIKE)
+    return text.replace("rn", "m").replace("vv", "w").replace("c1", "d")
+
+
+def _is_han(text: str) -> bool:
+    return all("\u3400" <= c <= "\u9fff" for c in text)
+
+
+def _only_misreads(old: str, new: str) -> bool:
+    """Mọi chỗ khác nhau đều giống lỗi đọc chữ, không phải từ khác.
+
+    Từ Latin phải gần như cùng cách viết ("him" và "her" là hai từ khác). Chữ
+    Hán được lệch một chữ; kana và hangul chỉ được lệch các chữ nhìn giống nhau.
+    """
+    split = lambda t: re.findall(r"[^\W\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]+|[^\W]", _fold(  # noqa: E731
+        unicodedata.normalize("NFKC", t).casefold()))
+    a, b = split(old), split(new)
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        x, y = "".join(a[i1:i2]), "".join(b[j1:j2])
+        if x == y:  # chỉ khác chỗ cách từ
+            continue
+        if x and y and _is_han(x + y) and len(x) == len(y) == 1:
+            continue
+        if min(len(x), len(y)) < 6 or not (x + y).isascii() or similarity(x, y) < 0.8:
+            return False
+    return True
+
+
+def compare(old: str, new: str) -> str:
+    """So hai lần đọc.
+
+    SAME: chỉ khác dấu câu, dấu cách. WOBBLE: OCR đọc chập chờn cùng một câu,
+    không dịch lại. NEAR: khác một ít, chưa chắc là câu mới. CHANGE: câu khác.
+    """
+    a, b = normalize(old), normalize(new)
+    if a == b and re.findall(r"\d+", old) == re.findall(r"\d+", new):
+        return SAME
+    if min(len(a), len(b)) < SHORT or meaning_marks(old) != meaning_marks(new):
+        return CHANGE
+    if b.startswith(a) and len(b) - len(a) >= 2:
+        return CHANGE  # phụ đề tự động đang dài thêm
+    ratio = similarity(a, b)
+    if ratio >= 0.9 and _only_misreads(old, new):
+        return WOBBLE
+    return NEAR if ratio >= 0.8 else CHANGE
+
+
+def looks_complete(text: str) -> bool:
+    return text.rstrip("\"'”’」』）) ").endswith((".", "!", "?", "。", "！", "？"))
+
+
 class SubtitleTracker:
     """Quyết định khi nào phụ đề thật sự đã đổi.
 
     feed() trả về câu mới cần dịch, "" khi phụ đề biến mất, hoặc None khi
     không có gì đổi. Câu mới phải đọc ra giống nhau vài lần liền mới được
-    nhận, nên lúc chữ đang mờ dần hiện ra hoặc OCR đọc chập chờn thì không
-    gọi dịch. Câu chỉ khác câu đang hiện một chút cần nhiều lần khớp tuyệt
-    đối hơn: đó thường là nhiễu, nhưng cũng có thể là "do" thành "don't".
+    nhận, nên lúc chữ đang mờ dần hiện ra thì chưa gọi dịch. Câu gần giống câu
+    đang hiện cần nhiều lần khớp tuyệt đối hơn, còn OCR đọc chập chờn cùng một
+    câu dài thì bỏ qua hẳn (xem compare).
     """
-
-    NEAR = 0.8
-    SAME_CANDIDATE = 0.9
 
     def __init__(self, stable=2, near_stable=3, blank=2, max_wait=8):
         self.stable, self.near_stable = stable, near_stable
@@ -134,23 +211,17 @@ class SubtitleTracker:
 
     @property
     def settling(self) -> bool:
-        """Vừa thấy câu khác hẳn và đang chờ xác nhận: nên đọc lại sớm."""
-        return self._waited > 0
+        """Vừa thấy dấu hiệu đổi và đang chờ xác nhận: nên đọc lại sớm."""
+        return self._count > 0 or self._blank_count > 0
 
     def _reset_candidate(self):
         self._candidate = ""
         self._count = 0
         self._waited = 0
 
-    def _is_near_current(self, key: str) -> bool:
-        cur = self._current
-        if not cur or (key.startswith(cur) and len(key) - len(cur) >= 2):
-            return False  # phụ đề tự động đang dài thêm, không phải nhiễu
-        return similarity(key, cur) >= self.NEAR
-
-    def feed(self, text: str) -> str | None:
-        key = normalize(text)
-        if not key.strip("?"):
+    def feed(self, text: str, sure: bool = False) -> str | None:
+        """sure: OCR đọc chắc chắn và câu đã trọn, không cần đọc lại lần nữa."""
+        if not normalize(text).strip("?"):
             self._reset_candidate()
             if not self._current:
                 return None
@@ -161,24 +232,25 @@ class SubtitleTracker:
             return ""
 
         self._blank_count = 0
-        if key == self._current:
+        kind = compare(self._current, text) if self._current else CHANGE
+        if kind in (SAME, WOBBLE):
             self._reset_candidate()
             return None
 
-        near = self._is_near_current(key)
-        if key == self._candidate or (
-            not near and self._candidate
-            and similarity(key, self._candidate) >= self.SAME_CANDIDATE
-        ):
+        # Câu ngắn khác một chữ vẫn là câu mới, chỉ cần đọc lại cho chắc hơn.
+        close = kind == NEAR or bool(self._current) and similarity(
+            normalize(self._current), normalize(text)) >= 0.8
+        again = compare(self._candidate, text) if self._candidate else CHANGE
+        if again == SAME or (again == WOBBLE and not close):
             self._count += 1
         else:
             self._count = 1
-        self._candidate = key
-        self._waited = 0 if near else self._waited + 1
+        self._candidate = text
+        self._waited = 0 if close else self._waited + 1
 
-        needed = self.near_stable if near else self.stable
+        needed = self.near_stable if close else 1 if sure else self.stable
         if self._count >= needed or self._waited >= self.max_wait:
-            self._current = key
+            self._current = text
             self._reset_candidate()
             return text.strip()
         return None
