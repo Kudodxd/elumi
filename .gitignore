@@ -28,3 +28,6 @@ models/
 .env.*
 *.key
 *.pem
+
+# Dữ liệu chấm điểm (phụ đề, ảnh chụp, kết quả thô)
+benchmark/data/

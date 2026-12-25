@@ -52,6 +52,10 @@ def main() -> int:
     ticker.timeout.connect(tick)
     ticker.start(300)
     controller.run(ask_permission=not args.no_prompt)
+    if os.environ.get("MANDICH_BENCH"):  # chỉ dùng khi chấm điểm, xem benchmark/README.md
+        from benchmark.live import install
+
+        install(controller)
     print(f"Màn Dịch đã mở (pid {os.getpid()}). Quyền Ghi màn hình: "
           f"{'đã cấp' if controller.has_permission() else 'chưa cấp'}.", flush=True)
     return app.exec()

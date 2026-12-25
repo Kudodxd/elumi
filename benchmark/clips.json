@@ -1,0 +1,22 @@
+{"clips": [
+ {"id": "zh-phim", "set": "A", "lang": "zh", "subtitle": "zh", "file": "Captain Kidd (1945) by Rowland V. Lee.webm", "licence": "Public domain", "start": 412.1, "length": 75, "translate": false, "reference": false,
+  "style": {"size": 36, "color": "#ffffff", "effect": "outline"}, "note": "phim đen trắng, nhiều câu hai dòng; phụ đề gốc giống dịch máy nên không chấm dịch"},
+ {"id": "zh-gioithieu", "set": "A", "lang": "zh", "subtitle": "zh", "file": "The Impact Of Wikipedia.webm", "licence": "CC BY-SA 3.0", "start": 108.1, "length": 75, "translate": true, "reference": true,
+  "style": {"size": 34, "color": "#ffe14d", "effect": "outline"}, "note": "phỏng vấn, chữ vàng"},
+ {"id": "ja-noichuyen", "set": "A", "lang": "ja", "subtitle": "ja", "file": "Happiness is all in your mind Gen Kelsang Nyema at TEDxGreenville 2014.webm", "licence": "CC BY 3.0", "start": 90.1, "length": 75, "translate": true, "reference": true,
+  "style": {"size": 32, "color": "#ffffff", "effect": "box"}, "note": "bài nói chuyện, chữ trên nền hộp đen"},
+ {"id": "ja-hoathinh", "set": "A", "lang": "ja", "subtitle": "ja", "file": "How Tor Browser Protects Your Privacy and Identity Online.webm", "licence": "CC BY 3.0", "start": 7.0, "length": 75, "translate": true, "reference": true,
+  "style": {"size": 32, "color": "#ffffff", "effect": "shadow"}, "note": "hoạt hình, chữ chỉ có bóng mờ, không viền"},
+ {"id": "en-phim", "set": "A", "lang": "en", "subtitle": "en", "file": "The Bat (1959) by Crane Wilbur.webm", "licence": "Public domain", "start": 2717.4, "length": 75, "translate": true, "reference": false,
+  "style": {"size": 32, "color": "#ffffff", "effect": "outline"}, "note": "phim đen trắng, có câu chỉ hiện 0,4 giây"},
+ {"id": "en-hoathinh", "set": "A", "lang": "en", "subtitle": "en", "file": "10 Signs Your Mental Health is Getting Worse.webm", "licence": "CC BY 3.0", "start": 76.8, "length": 75, "translate": true, "reference": false,
+  "style": {"size": 28, "color": "#7fe9ff", "effect": "outline"}, "note": "hoạt hình, chữ xanh, câu dài hai dòng"},
+ {"id": "fr-tailieu", "set": "A", "lang": "fr", "subtitle": "fr", "file": "The Gladiator Diet How Vegetarian Athletes Stack Up.webm", "licence": "CC BY 3.0", "start": 177.6, "length": 75, "translate": true, "reference": true,
+  "style": {"size": 30, "color": "#ffffff", "effect": "box"}, "note": "phim tài liệu, câu hai dòng"},
+ {"id": "es-doithuong", "set": "A", "lang": "es", "subtitle": "es", "file": "How I Forced Elon Musk To Hug Me.webm", "licence": "CC BY 3.0", "start": 154.7, "length": 75, "translate": true, "reference": false,
+  "style": {"size": 32, "color": "#ffe14d", "effect": "outline"}, "note": "video đời thường, cảnh đổi nhanh"},
+ {"id": "chinh-en", "set": "tuning", "lang": "en", "subtitle": "en", "file": "Elephants Dream.ogv", "licence": "CC BY-SA 2.5", "start": 402.4, "length": 40, "translate": false, "reference": false,
+  "style": {"size": 32, "color": "#ffffff", "effect": "outline"}, "note": "chỉ dùng để chỉnh, không tính điểm"},
+ {"id": "chinh-ja", "set": "tuning", "lang": "ja", "subtitle": "ja", "file": "Elephants Dream.ogv", "licence": "CC BY-SA 2.5", "start": 402.6, "length": 40, "translate": false, "reference": false,
+  "style": {"size": 32, "color": "#ffffff", "effect": "shadow"}, "note": "chỉ dùng để chỉnh, không tính điểm"}
+]}

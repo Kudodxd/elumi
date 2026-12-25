@@ -1,0 +1,163 @@
+"""Phần chạy bên trong Màn Dịch khi chấm điểm (mở app với MANDICH_BENCH=1).
+
+Chỉ chụp khi cửa sổ Chrome chấm điểm phủ kín vùng đang đo; có cửa sổ khác đè
+lên thì bỏ khung hình đó và ghi lại, không chụp cửa sổ khác.
+"""
+import json
+import os
+import resource
+import threading
+import time
+
+import cv2
+import Quartz
+from PySide6.QtCore import QRect, QTimer
+
+from man_dich.capture import CaptureError, Rect
+from man_dich.config import Settings
+from man_dich.textutil import lines_to_text
+from man_dich.translators import ENGINES, make_translator
+
+from .common import RUNS
+
+
+def blocker(r: Rect, chrome: int) -> str | None:
+    """Tên cửa sổ che vùng r, hoặc None khi cửa sổ Chrome chấm điểm nằm trên cùng."""
+    windows = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0)
+    for w in windows:
+        owner = w["kCGWindowOwnerPID"]
+        if owner == os.getpid() or w.get("kCGWindowAlpha", 1) == 0 or w["kCGWindowLayer"] > 2 ** 30:
+            continue
+        b = w["kCGWindowBounds"]
+        x, y, x1, y1 = b["X"], b["Y"], b["X"] + b["Width"], b["Y"] + b["Height"]
+        if x1 <= r.x or x >= r.x + r.w or y1 <= r.y or y >= r.y + r.h:
+            continue
+        if owner == chrome and x <= r.x and y <= r.y and x1 >= r.x + r.w and y1 >= r.y + r.h:
+            return None
+        return str(w.get("kCGWindowOwnerName"))
+    return "không thấy cửa sổ chấm điểm"
+
+
+class Guarded:
+    def __init__(self, inner, chrome: int, log):
+        self.inner, self.chrome, self.log, self.grabs = inner, chrome, log, 0
+
+    def grab(self, r):
+        frame = None
+        why = blocker(r, self.chrome)
+        if why is None:
+            frame = self.inner.grab(r)
+            self.grabs += 1
+            why = blocker(r, self.chrome)
+        if why is not None:
+            self.log("blocked", why)
+            raise CaptureError(f"Đang chấm điểm, bị che bởi: {why}")
+        return frame
+
+
+class TimedOcr:
+    def __init__(self, inner, log):
+        self.inner, self.log = inner, log
+
+    def read(self, frame):
+        t = time.time()
+        lines = self.inner.read(frame)
+        self.log("ocr", lines_to_text(lines), round((time.time() - t) * 1000, 1))
+        return lines
+
+
+def cpu_seconds() -> float:
+    u = resource.getrusage(resource.RUSAGE_SELF)
+    return u.ru_utime + u.ru_stime
+
+
+class Bench:
+    def __init__(self, controller):
+        self.c, self.last, self.events = controller, None, []
+        self.capturer = controller.capturer
+        self.command = RUNS / "cmd.json"
+        RUNS.mkdir(parents=True, exist_ok=True)
+        if self.command.exists():
+            self.last = self.command.read_text()  # lệnh cũ còn sót lại thì bỏ qua
+        controller.window.hide()
+        self.timer = QTimer(controller)
+        self.timer.timeout.connect(self.poll)
+        self.timer.start(50)
+
+    def log(self, kind, *data):
+        self.events.append([time.time(), kind, *data])
+
+    def reply(self, **data):
+        path = RUNS / "reply.json"
+        path.with_suffix(".tmp").write_text(json.dumps({"id": self.id, **data}, ensure_ascii=False))
+        path.with_suffix(".tmp").replace(path)
+
+    def poll(self):
+        try:
+            raw = self.command.read_text()
+        except OSError:
+            return
+        if raw == self.last:
+            return
+        self.last, cmd = raw, json.loads(raw)
+        self.id = cmd["id"]
+        try:
+            getattr(self, "do_" + cmd["op"])(cmd)
+        except Exception as e:
+            self.reply(error=repr(e))
+
+    def do_start(self, cmd):
+        """Dịch trực tiếp như người dùng bấm nút, có ghi giờ từng bước."""
+        settings = Settings(engine=cmd["engine"])
+        if ENGINES[settings.engine].prepare:
+            ENGINES[settings.engine].prepare()
+        self.events, c = [], self.c
+        c.capturer = self.guarded = Guarded(self.capturer, cmd["chrome"], self.log)
+        c.start_live(QRect(*cmd["rect"]), make_translator(settings))
+        s = c.session
+        s.ocr, submit = TimedOcr(s.ocr, self.log), s._submit
+
+        def logged(text):
+            self.log("commit" if text else "blank", text)
+            submit(text)
+
+        s._submit = logged
+        s.translated.connect(lambda a, b: self.log("translated", a, b))
+        s.untranslated.connect(lambda a, why: self.log("untranslated", a, why))
+        s.failed.connect(lambda m, fatal: self.log("failed", m, fatal))
+        self.started, self.cpu = time.time(), cpu_seconds()
+        self.reply(ok=True)
+
+    def do_stop(self, cmd):
+        wall, cpu = time.time() - self.started, cpu_seconds() - self.cpu
+        self.c.stop_live()
+        self.c.capturer = self.capturer
+        self.reply(events=self.events, grabs=self.guarded.grabs, wall=wall, cpu=cpu)
+
+    def do_record(self, cmd):
+        """Lưu ảnh dải phụ đề đều đặn để đọc bằng mắt, độc lập với phần nhận dạng."""
+        folder = RUNS.parent / "frames" / cmd["name"]
+        folder.mkdir(parents=True, exist_ok=True)
+        self.events = []
+        guard, rect, me = Guarded(self.capturer, cmd["chrome"], self.log), Rect(*cmd["rect"]), self.id
+        times = []
+
+        def work():
+            end, i = time.time() + cmd["seconds"], 0
+            while time.time() < end:
+                t = time.time()
+                try:
+                    cv2.imwrite(str(folder / f"{i:04d}.jpg"), guard.grab(rect), [cv2.IMWRITE_JPEG_QUALITY, 90])
+                    times.append([i, t])
+                except CaptureError:
+                    pass
+                i += 1
+                time.sleep(max(0, t + cmd["every"] - time.time()))
+            self.id = me
+            self.reply(times=times, events=self.events)
+
+        threading.Thread(target=work, daemon=True).start()
+
+
+def install(controller):
+    controller.bench = Bench(controller)

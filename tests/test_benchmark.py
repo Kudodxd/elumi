@@ -1,0 +1,34 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "benchmark"))
+from common import chrf, edits, parse_srt, percentile, strict, window  # noqa: E402
+
+
+def test_srt():
+    data = "\ufeff1\r\n00:00:01,500 --> 00:00:02,000\r\n<i>Hi</i>\r\nyou\r\n\r\n2\r\n0:01:00.5 --> 0:01:02,000\r\nBye\r\n".encode()
+    cues = parse_srt(data)
+    assert [(c.start, c.end, c.text) for c in cues] == [(1.5, 2.0, "Hi\nyou"), (60.5, 62.0, "Bye")]
+    assert [c.text for c in window(cues, 50, 20)] == ["Bye"]
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("你好，世界", "你好, 世界", True), ("It’s  OK", "It's OK", True), ("We go", "Wego", False),
+    ("Go", "go", False), ("100", "10", False),
+])
+def test_strict(a, b, same):
+    assert (strict(a) == strict(b)) is same
+
+
+def test_numbers():
+    assert edits("kitten", "sitting") == 3 and edits("", "ab") == 2
+    assert percentile([1, 2, 3, 4], 0.5) == 2.5 and percentile([5], 0.95) == 5
+
+
+def test_chrf_known_values():
+    assert chrf([("Xin chào", "Xin chào")]) == pytest.approx(100)
+    assert chrf([("abc", "xyz")]) == 0
+    # Tính tay: 1-gram 2/3 và 2-gram 1/2, bằng nhau ở hai phía, 3-gram 0.
+    assert chrf([("abc", "abd")]) == pytest.approx(100 * (2 / 3 + 1 / 2 + 0) / 3)

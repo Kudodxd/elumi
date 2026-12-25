@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>Chấm điểm Màn Dịch</title>
+<style>
+ body{margin:0;background:#000;overflow:hidden}
+ #stage{position:relative;width:100vw;height:56.25vw;background:#000}
+ video{width:100%;height:100%;object-fit:contain}
+ #sub{position:absolute;left:4%;right:4%;bottom:5%;text-align:center;line-height:1.32;font-weight:600;
+      font-family:Arial,"PingFang SC","Hiragino Sans",sans-serif;white-space:pre-line}
+ #sub[lang=ja]{font-family:Arial,"Hiragino Sans",sans-serif}
+ .outline span{text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 2px 0 #000,0 -2px 0 #000,2px 0 0 #000,-2px 0 0 #000}
+ .shadow span{text-shadow:0 1px 5px rgba(0,0,0,.75)}
+ .box span{background:rgba(0,0,0,.72);padding:2px 10px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+</style>
+<div id="stage"><video id="v" muted playsinline></video><div id="sub"><span id="t"></span></div></div>
+<script>
+const v=document.getElementById("v"),sub=document.getElementById("sub"),t=document.getElementById("t");
+let clip=null,log=[],shown=-1;
+function load(c){clip=c;log=[];shown=-1;t.textContent="";sub.className=c.style.effect;sub.lang=c.lang;
+ sub.style.fontSize=c.style.size+"px";sub.style.color=c.style.color;v.src=c.url+"#t="+c.start;v.preload="auto";v.load();}
+// Phụ đề vẽ theo đồng hồ của video; mỗi lần đổi ghi lại giờ máy để tính độ trễ.
+function tick(){
+ if(clip&&!v.paused){let k=-1,now=v.currentTime;
+  for(let i=0;i<clip.cues.length;i++)if(clip.cues[i][0]<=now&&now<clip.cues[i][1])k=i;
+  if(k!==shown){shown=k;t.textContent=k<0?"":clip.cues[k][2];
+   requestAnimationFrame(()=>log.push([k,Date.now()/1000,v.currentTime]));}}
+ requestAnimationFrame(tick);}
+tick();
+function state(){const r=document.getElementById("stage").getBoundingClientRect();
+ return {ready:v.readyState,t:v.currentTime,paused:v.paused,error:v.error&&v.error.message,shown,
+  origin:[screenX,screenY+outerHeight-innerHeight],stage:[r.x,r.y,r.width,r.height]};}
+</script>
