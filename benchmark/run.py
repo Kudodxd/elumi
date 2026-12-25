@@ -15,6 +15,7 @@ from functools import partial
 
 from chrome import Chrome
 from common import CLIPS, DATA, HERE, RUNS, parse_srt, window
+from youtube import open_video, seek, strip_box
 
 APP = HERE.parent / "Màn Dịch.app"
 STRIP = (0.70, 0.29)  # dải phụ đề: bắt đầu ở 70% chiều cao khung hình, cao 29%
@@ -26,7 +27,9 @@ class App:
     def __init__(self):
         if subprocess.run(["pgrep", "-f", "--", "-m man_dich"], capture_output=True).stdout:
             raise SystemExit("Hãy thoát Màn Dịch trước khi chấm điểm.")
-        subprocess.run(["open", "-g", "--env", "MANDICH_BENCH=1", str(APP)], check=True)
+        home = DATA / "home"  # cài đặt riêng, không đụng tới cài đặt người dùng
+        home.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["open", "-g", "--env", "MANDICH_BENCH=1", "--env", f"MANDICH_HOME={home}", str(APP)], check=True)
         time.sleep(4)
 
     def ask(self, op: str, wait: float = 20, **data):
@@ -93,6 +96,35 @@ def play(clip, chrome, app, engine):
             **result}
 
 
+def play_youtube(clip, chrome, app, engine):
+    """Như play(), nhưng giờ hiện của từng câu suy ra từ đồng hồ của video."""
+    start, length = clip["start"], clip["length"]
+    cues = json.loads((DATA / "truth" / f"{clip['id']}.json").read_text())
+    info = open_video(chrome, clip["file"])
+    seek(chrome, start)
+    time.sleep(3)  # chờ các nút của trình phát tự ẩn
+    box = strip_box(info["box"], clip["strip"])
+    rect = [round(info["origin"][0] + box[0]), round(info["origin"][1] + box[1]), round(box[2]), round(box[3])]
+    chrome.js("""window.clock=[];window.clockTimer=setInterval(()=>{
+      clock.push([Date.now()/1000,document.querySelector('video').currentTime])},50);1""")
+    app.ask("start", rect=rect, chrome=chrome.process.pid, engine=engine)
+    time.sleep(0.7)
+    chrome.js("document.querySelector('video').play().then(()=>1)")
+    end = time.time() + length * 2 + 30
+    while time.time() < end and chrome.js("document.querySelector('video').currentTime") < start + length:
+        time.sleep(0.3)
+    chrome.js("document.querySelector('video').pause()")
+    time.sleep(2)
+    result = app.ask("stop")
+    clock = chrome.js("clearInterval(clockTimer),clock")
+    when = lambda t: next((w for w, v in clock if v >= t), None)  # noqa: E731
+    shown = []
+    for i, (a, b, _) in enumerate(cues):
+        if when(a) is not None:
+            shown += [[i, when(a), a]] + ([[-1, when(b), b]] if when(b) is not None else [])
+    return {"clip": clip["id"], "engine": engine, "rect": rect, "cues": cues, "shown": shown, **result}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("name")
@@ -101,15 +133,22 @@ def main():
     args = parser.parse_args()
     only = set(filter(None, args.only.split(",")))
     clips = [c for c in json.loads(CLIPS.read_text())["clips"]
-             if (c["id"] in only if only else c["set"] == "A")]
+             if (c["id"] in only if only else c["set"] in "AB" and c.get("start") is not None)]
     out = RUNS / args.name
     out.mkdir(parents=True, exist_ok=True)
-    app, chrome = App(), Chrome(serve())
+    app, page = App(), serve()
+    chrome = Chrome(page)
     try:
         time.sleep(1)
         for clip in clips:
             try:
-                r = play(clip, chrome, app, args.engine)
+                if clip["set"] == "B":
+                    r = play_youtube(clip, chrome, app, args.engine)
+                else:
+                    if chrome.js("location.href") != page:
+                        chrome.call("Page.navigate", url=page)
+                        time.sleep(1.5)
+                    r = play(clip, chrome, app, args.engine)
             except (RuntimeError, TimeoutError) as e:
                 print(clip["id"], "HỎNG", e, flush=True)
                 continue

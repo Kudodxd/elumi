@@ -15,6 +15,8 @@
   "style": {"size": 30, "color": "#ffffff", "effect": "box"}, "note": "phim tài liệu, câu hai dòng"},
  {"id": "es-doithuong", "set": "A", "lang": "es", "subtitle": "es", "file": "How I Forced Elon Musk To Hug Me.webm", "licence": "CC BY 3.0", "start": 154.7, "length": 75, "translate": true, "reference": false,
   "style": {"size": 32, "color": "#ffe14d", "effect": "outline"}, "note": "video đời thường, cảnh đổi nhanh"},
+ {"id": "phim", "set": "B", "lang": "zh", "file": "https://youtu.be/YwAcvqFr5y0", "licence": "YouTube, chỉ phát trong trình duyệt", "translate": true, "reference": false,
+  "tuned": true, "note": "47 câu của phim do chủ dự án đưa; đã dùng để chọn lời nhắc cho Hy-MT3 nên báo riêng"},
  {"id": "chinh-en", "set": "tuning", "lang": "en", "subtitle": "en", "file": "Elephants Dream.ogv", "licence": "CC BY-SA 2.5", "start": 402.4, "length": 40, "translate": false, "reference": false,
   "style": {"size": 32, "color": "#ffffff", "effect": "outline"}, "note": "chỉ dùng để chỉnh, không tính điểm"},
  {"id": "chinh-ja", "set": "tuning", "lang": "ja", "subtitle": "ja", "file": "Elephants Dream.ogv", "licence": "CC BY-SA 2.5", "start": 402.6, "length": 40, "translate": false, "reference": false,
