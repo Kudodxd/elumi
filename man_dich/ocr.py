@@ -3,7 +3,7 @@ import threading
 
 import numpy as np
 
-from .textutil import Line, v_overlap
+from .textutil import Line, merge_rows, v_overlap
 
 LIVE_SIDE = 960      # dải phụ đề: chữ to, cần nhanh
 SCREEN_SIDE = 1920   # một vùng màn hình: chữ nhỏ, cần nét
@@ -38,13 +38,15 @@ class OcrEngine:
                 })
         return self
 
-    def read(self, bgr: np.ndarray) -> list[Line]:
+    def read(self, bgr: np.ndarray, style=None) -> list[Line]:
+        """style: kiểu phụ đề đã học (SubtitleStyle), để bỏ chữ của cảnh phim."""
         self.load()
         with self._lock:
             found = self._engine(bgr, use_det=True, use_cls=False, use_rec=False)
             if found.boxes is None or len(found.boxes) == 0:
                 return []
-            boxes = merge_rows(
+            pick = style.select if style else merge_rows
+            boxes = pick(
                 [(float(b[:, 0].min()), float(b[:, 1].min()),
                   float(b[:, 0].max()), float(b[:, 1].max())) for b in np.asarray(found.boxes)],
                 self.merge_gap,
@@ -62,20 +64,6 @@ class OcrEngine:
                 if score >= self.MIN_SCORE and any(c.isalnum() for c in text):
                     lines.append(Line(text, *box, score))
             return lines
-
-
-def merge_rows(boxes, gap: float):
-    """Nối các khung nằm trên cùng một hàng và cách nhau ít."""
-    merged = []
-    for b in sorted(boxes):
-        for i, m in enumerate(merged):
-            height = min(b[3] - b[1], m[3] - m[1])
-            if v_overlap(b, m) > 0.6 and b[0] - m[2] < gap * height:
-                merged[i] = (min(m[0], b[0]), min(m[1], b[1]), max(m[2], b[2]), max(m[3], b[3]))
-                break
-        else:
-            merged.append(b)
-    return sorted(merged, key=lambda b: (b[1], b[0]))
 
 
 def pad_box(box, boxes, width: int, height: int, ratio: float):

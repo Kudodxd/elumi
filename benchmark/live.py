@@ -59,9 +59,9 @@ class TimedOcr:
     def __init__(self, inner, log):
         self.inner, self.log = inner, log
 
-    def read(self, frame):
+    def read(self, frame, *style):
         t = time.time()
-        lines = self.inner.read(frame)
+        lines = self.inner.read(frame, *style)
         self.log("ocr", lines_to_text(lines), round((time.time() - t) * 1000, 1))
         return lines
 

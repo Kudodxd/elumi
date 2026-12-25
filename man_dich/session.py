@@ -9,6 +9,7 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from .capture import CaptureError, PermissionMissing, Rect
+from .style import SubtitleStyle
 from .textutil import Block, SubtitleTracker, group_blocks, lines_to_text, looks_complete
 from .translators import TranslateError
 
@@ -91,6 +92,7 @@ class LiveSession(QObject):
 
     def _read_loop(self):
         tracker, last_sig, text, sure = SubtitleTracker(), None, "", False
+        style = SubtitleStyle()
         quiet_since = time.monotonic()
         while not self._stop.is_set():
             if self._paused.is_set():
@@ -105,11 +107,13 @@ class LiveSession(QObject):
                 frame = self.capturer.grab(self.region)
                 sig = frame_signature(frame)
                 if frame_changed(last_sig, sig):
-                    lines, last_sig = self.ocr.read(frame), sig
+                    lines, last_sig = self.ocr.read(frame, style), sig
                     text = lines_to_text(lines)
                     sure = looks_complete(text) and min(l.score for l in lines) >= self.SURE_SCORE
                 event = tracker.feed(text, sure)
                 if event is not None:
+                    if event:
+                        style.learn()
                     self._submit(event)
                     pause = self.interval
                 if tracker.settling:

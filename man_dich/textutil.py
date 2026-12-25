@@ -54,6 +54,20 @@ def v_overlap(a, b) -> float:
     return max(0.0, inter) / max(1e-6, min(a[3] - a[1], b[3] - b[1]))
 
 
+def merge_rows(boxes, gap: float):
+    """Nối các khung nằm trên cùng một hàng và cách nhau ít."""
+    merged = []
+    for b in sorted(boxes):
+        for i, m in enumerate(merged):
+            height = min(b[3] - b[1], m[3] - m[1])
+            if v_overlap(b, m) > 0.6 and b[0] - m[2] < gap * height:
+                merged[i] = (min(m[0], b[0]), min(m[1], b[1]), max(m[2], b[2]), max(m[3], b[3]))
+                break
+        else:
+            merged.append(b)
+    return sorted(merged, key=lambda b: (b[1], b[0]))
+
+
 def reading_order(lines: list[Line]) -> list[Line]:
     rows: list[list[Line]] = []
     for ln in sorted(lines, key=lambda l: (l.y0 + l.y1) / 2):
