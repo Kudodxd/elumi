@@ -283,6 +283,72 @@ def test_settings_round_trip_and_key_not_in_file(qapp, make, isolated):
     assert config.load_api_key("claude") == "test-key-not-real" and c.window.key.text() == ""
 
 
+def test_scan_slows_down_when_nothing_changes():
+    s = LiveSession(None, None, None, Rect(0, 0, 1, 1), "vi")
+    paces = [s._pace(q) for q in (0, 1.4, 1.5, 9, 10, 600)]
+    assert paces == [0.25, 0.25, 0.4, 0.4, 0.6, 0.6]
+
+
+def test_quiet_screen_is_scanned_less_and_change_is_still_caught(qapp, make, monkeypatch):
+    monkeypatch.setattr(LiveSession, "SLOWER", ((0.6, 0.5),))
+    a, b = subtitle_image(["We should leave right now."]), subtitle_image(["Wait for me outside."])
+    tr = FakeTranslator()
+    c = make([a], translator=tr)
+    c.start_live(QRect(100, 500, 600, 80), tr)
+    assert wait_until(qapp, lambda: len(tr.calls) == 1, 10)
+    wait_until(qapp, lambda: False, 1.0)
+    before = c.capturer.count
+    wait_until(qapp, lambda: False, 2.0)
+    assert c.capturer.count - before <= 5
+    c.capturer.frames = [b]
+    assert wait_until(qapp, lambda: len(tr.calls) == 2, 3)
+
+
+def test_pause_stops_reading_and_resume_keeps_region(qapp, make, monkeypatch):
+    a, b = subtitle_image(["We should leave right now."]), subtitle_image(["Wait for me outside."])
+    tr = FakeTranslator()
+    c = make([a], translator=tr)
+    c.start_live(QRect(100, 500, 600, 80), tr)
+    session, region = c.session, c.session.region
+    assert wait_until(qapp, lambda: c.overlay.label.text().startswith("[vi]"), 10)
+    c.overlay.pause_button.click()
+    assert session.paused and "tạm dừng" in c.overlay.note.text() and c.window.pause_button.text() == "Tiếp tục dịch"
+    wait_until(qapp, lambda: False, 0.5)
+    count, c.capturer.frames = c.capturer.count, [b]
+    wait_until(qapp, lambda: False, 0.6)
+    assert c.capturer.count == count and len(tr.calls) == 1
+    monkeypatch.setattr(SubtitleOverlay, "reading_time", staticmethod(lambda text: 50))
+    c.capturer.frames = [subtitle_image([])]
+    c.toggle_pause()
+    assert wait_until(qapp, lambda: c.overlay.label.text() == "", 3)  # câu cũ đã tắt trong lúc dừng
+    c.capturer.frames = [b]
+    assert c.overlay.note.isHidden() and c.pause_action.text().startswith("Tạm dừng")
+    assert wait_until(qapp, lambda: "outside" in c.overlay.label.text(), 10)
+    assert c.session is session and session.region == region
+
+
+def test_last_region_is_remembered_and_reused(qapp, make, monkeypatch):
+    c = make([subtitle_image([])])
+    assert c.window.again_button.isHidden() and not c.again_action.isEnabled()
+    c.start_live(QRect(100, 200, 300, 60), FakeTranslator())
+    c.stop_live()
+    assert config.load_settings().last_region == [100, 200, 300, 60]
+    assert not c.window.again_button.isHidden() and c.again_action.isEnabled()
+    c.live_again()
+    assert (c.session.region.x, c.session.region.y, c.session.region.w, c.session.region.h) == (100, 200, 300, 60)
+    c.stop_live()
+    asked = []
+    monkeypatch.setattr(c, "choose_region", asked.append)
+    c.settings.last_region = [90000, 200, 300, 60]  # màn hình đó không còn cắm
+    c.live_again()
+    assert asked == [LIVE] and c.session is None
+
+
+@pytest.mark.parametrize("bad", ["x", [1, 2, 3], [1, 2, 0, 5], [1, 2, "3", 4], [True, 1, 2, 3], {"x": 1}])
+def test_broken_last_region_is_ignored(bad):
+    assert Settings(last_region=bad).last_region is None
+
+
 def test_key_field_follows_engine(qapp, make):
     w = make([subtitle_image([])]).window
     for engine, key, model in (("google", False, False), ("deepl", True, False), ("claude", True, True)):

@@ -42,6 +42,8 @@ def app_icon() -> QIcon:
 class ControlWindow(QWidget):
     start = Signal(str)
     stop = Signal()
+    pause = Signal()
+    again = Signal()
     changed = Signal()
 
     def __init__(self, settings: config.Settings):
@@ -52,14 +54,17 @@ class ControlWindow(QWidget):
 
         self.live_button = QPushButton("Dịch phụ đề trực tiếp")
         self.region_button = QPushButton("Dịch một vùng màn hình")
+        self.again_button = QPushButton("Dịch tiếp vùng phụ đề cũ")
+        self.pause_button = QPushButton()
         self.stop_button = QPushButton("Dừng dịch phụ đề")
-        for b in (self.live_button, self.region_button, self.stop_button):
+        for b in (self.live_button, self.again_button, self.region_button, self.pause_button, self.stop_button):
             b.setMinimumHeight(40)
         self.live_button.setDefault(True)
         self.live_button.clicked.connect(lambda: self.start.emit(LIVE))
         self.region_button.clicked.connect(lambda: self.start.emit(REGION))
+        self.again_button.clicked.connect(self.again)
+        self.pause_button.clicked.connect(self.pause)
         self.stop_button.clicked.connect(self.stop)
-        self.stop_button.hide()
 
         self.permission_label = QLabel()
         self.permission_label.setWordWrap(True)
@@ -110,7 +115,9 @@ class ControlWindow(QWidget):
         layout.addWidget(self.permission_label)
         layout.addWidget(self.permission_button)
         layout.addWidget(self.live_button)
+        layout.addWidget(self.again_button)
         layout.addWidget(self.region_button)
+        layout.addWidget(self.pause_button)
         layout.addWidget(self.stop_button)
         layout.addSpacing(4)
         layout.addLayout(self.form)
@@ -121,6 +128,7 @@ class ControlWindow(QWidget):
         self.engine.currentIndexChanged.connect(self._apply)
         self.model.editingFinished.connect(self._apply)
         self._refresh_engine()
+        self.set_running(False)
 
     def _refresh_engine(self):
         engine = ENGINES[self.settings.engine]
@@ -166,8 +174,11 @@ class ControlWindow(QWidget):
         self.permission_label.setText("" if granted else capture.permission_message())
         self.adjustSize()
 
-    def set_running(self, running: bool):
+    def set_running(self, running: bool, paused: bool = False):
         self.live_button.setVisible(not running)
+        self.again_button.setVisible(not running and self.settings.last_region is not None)
+        self.pause_button.setText("Tiếp tục dịch" if paused else "Tạm dừng")
+        self.pause_button.setVisible(running)
         self.stop_button.setVisible(running)
         self.adjustSize()
 
@@ -191,6 +202,8 @@ class Controller(QObject):
         self.window = ControlWindow(self.settings)
         self.window.start.connect(self.choose_region)
         self.window.stop.connect(self.stop_live)
+        self.window.pause.connect(self.toggle_pause)
+        self.window.again.connect(self.live_again)
         self.window.changed.connect(self._settings_changed)
         self.engine_ready.connect(self._engine_ready)
         self._prepared = None
@@ -199,15 +212,17 @@ class Controller(QObject):
         self.tray.setToolTip("Màn Dịch")
         menu = QMenu()
         self.live_action = menu.addAction("Dịch phụ đề trực tiếp", lambda: self.choose_region(LIVE))
+        self.again_action = menu.addAction("Dịch tiếp vùng phụ đề cũ", self.live_again)
         menu.addAction("Dịch một vùng màn hình", lambda: self.choose_region(REGION))
+        self.pause_action = menu.addAction("Tạm dừng", self.toggle_pause)
         self.stop_action = menu.addAction("Dừng dịch phụ đề", self.stop_live)
-        self.stop_action.setEnabled(False)
         menu.addSeparator()
         menu.addAction("Mở cửa sổ Màn Dịch", self.show_window)
         quit_action: QAction = menu.addAction("Thoát")
         quit_action.triggered.connect(QApplication.quit)
         self._menu = menu
         self.tray.setContextMenu(menu)
+        self._set_running(False)
 
     def run(self, ask_permission: bool = True):
         self.tray.show()
@@ -255,6 +270,9 @@ class Controller(QObject):
     def _settings_changed(self):
         self._translator = None
         self._prepare_engine()
+        self._save_settings()
+
+    def _save_settings(self):
         try:
             config.save_settings(self.settings)
         except OSError as e:
@@ -305,11 +323,38 @@ class Controller(QObject):
 
     # Dịch phụ đề trực tiếp
 
+    def live_again(self):
+        """Dịch tiếp đúng vùng của lần trước, không phải kéo chọn lại."""
+        r = self.settings.last_region
+        rect = QRect(*r) if r else QRect()
+        if self.session or not any(s.geometry().contains(rect) for s in QGuiApplication.screens()):
+            if not self.session:  # đã đổi màn hình: vùng cũ không còn
+                self.choose_region(LIVE)
+            return
+        if not self.has_permission():
+            self.show_window()
+            return
+        self.window.hide()
+        self._region_chosen(LIVE, rect)
+
+    def toggle_pause(self):
+        if not self.session:
+            return
+        if self.session.paused:
+            self.session.resume()
+        else:
+            self.session.pause()
+        self.overlay.show_paused(self.session.paused)
+        self._set_running(True)
+
     def start_live(self, rect: QRect, translator):
         self.stop_live()
+        self.settings.last_region = [rect.x(), rect.y(), rect.width(), rect.height()]
+        self._save_settings()
         self.frame = RegionFrame(rect)
         self.overlay = SubtitleOverlay(rect, self.settings.font_size)
         self.overlay.closed.connect(self.stop_live)
+        self.overlay.pause_toggled.connect(self.toggle_pause)
         self.session = LiveSession(self.capturer, self.live_ocr, translator,
                                    Rect(rect.x(), rect.y(), rect.width(), rect.height()),
                                    self.settings.target)
@@ -343,8 +388,12 @@ class Controller(QObject):
         self._set_running(False)
 
     def _set_running(self, running: bool):
-        self.window.set_running(running)
+        paused = running and self.session.paused
+        self.window.set_running(running, paused)
         self.live_action.setEnabled(not running)
+        self.again_action.setEnabled(not running and self.settings.last_region is not None)
+        self.pause_action.setText("Tiếp tục dịch" if paused else "Tạm dừng")
+        self.pause_action.setEnabled(running)
         self.stop_action.setEnabled(running)
 
     # Dịch một vùng

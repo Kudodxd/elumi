@@ -140,6 +140,7 @@ class SubtitleOverlay(_Floating):
     """Khung hiện bản dịch cạnh vùng phụ đề. Kéo để dời chỗ."""
 
     closed = Signal()
+    pause_toggled = Signal()
 
     def __init__(self, region: QRect, font_size: int):
         super().__init__()
@@ -162,6 +163,10 @@ class SubtitleOverlay(_Floating):
         self.note.setTextFormat(Qt.TextFormat.PlainText)
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.note.hide()
+        self.pause_button = QToolButton()
+        self.pause_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pause_button.clicked.connect(self.pause_toggled)
+        self.set_paused(False)
         close = QToolButton()
         close.setText("✕")
         close.setToolTip("Dừng dịch")
@@ -175,6 +180,7 @@ class SubtitleOverlay(_Floating):
         row = QHBoxLayout(self)
         row.setContentsMargins(18, 10, 8, 10)
         row.addLayout(texts, 1)
+        row.addWidget(self.pause_button, 0, Qt.AlignmentFlag.AlignTop)
         row.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
         self.setStyleSheet(
             f"QLabel {{ color: white; font-size: {font_size}px; font-weight: 600; }}"
@@ -189,12 +195,27 @@ class SubtitleOverlay(_Floating):
         """Thời gian tối thiểu (ms) để kịp đọc một câu."""
         return max(1200, min(3500, len(text) * 55))
 
+    def set_paused(self, paused: bool):
+        self.paused = paused
+        self.pause_button.setText("▶" if paused else "❙❙")
+        self.pause_button.setToolTip("Dịch tiếp" if paused else "Tạm dừng")
+
+    def show_paused(self, paused: bool):
+        self.set_paused(paused)
+        if paused:
+            self._hide_timer.stop()
+            self.show_note("Đang tạm dừng")
+        else:
+            self.note.hide()
+            self._relayout()
+
     def source_changed(self):
         self._source_gone = False
 
     def show_translation(self, text: str):
         self._hide_timer.stop()
-        self.note.hide()
+        if not self.paused:
+            self.note.hide()
         self.label.setText(text)
         self._relayout()
         self._shown_for.start()

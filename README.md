@@ -16,23 +16,39 @@ hình → bật "Màn Dịch", rồi thoát và mở lại app.
 ## Dùng
 
 - **Dịch phụ đề trực tiếp**: kéo chuột bao quanh dải phụ đề. Bản dịch hiện trong
-  khung nổi ngay bên dưới hoặc bên trên. Kéo khung để dời chỗ, bấm ✕ để dừng.
+  khung nổi ngay bên dưới hoặc bên trên. Kéo khung để dời chỗ, bấm ❙❙ để tạm
+  dừng rồi ▶ để dịch tiếp đúng vùng đó, bấm ✕ để dừng hẳn.
+- **Dịch tiếp vùng phụ đề cũ**: dùng lại vùng của lần trước, không phải kéo chọn.
 - **Dịch một vùng màn hình**: kéo chuột bao quanh vùng cần dịch. Bản dịch đè lên
   chữ gốc. Bấm chuột hoặc Esc để đóng.
 - Khi video đang toàn màn hình: đưa chuột lên mép trên để hiện thanh menu, bấm 译.
 
 ## Dịch bằng gì
 
-- **Google Translate**: không cần khoá. Đây là địa chỉ không chính thức nên
-  Google có thể giới hạn hoặc đổi bất cứ lúc nào.
-- **Claude**: cần khoá API, tính tiền theo lượng dùng. Khoá lưu trong Keychain.
-  Đổi model trong cửa sổ app nếu muốn nhanh hoặc rẻ hơn. Model mặc định,
-  `claude-opus-5-6`, yêu cầu Anthropic lưu dữ liệu 30 ngày.
+Chọn trong mục "Dịch bằng" của cửa sổ app.
 
-OCR chạy trên máy. Chỉ phần chữ đọc được gửi tới dịch vụ dịch, không gửi hình ảnh.
+- **Google Translate** (mặc định): không cần khoá. Đây là địa chỉ không chính
+  thức nên Google có thể chặn khi gọi nhiều. Lúc bị chặn, app hiện câu gốc và tự
+  chờ, mỗi lần lâu gấp đôi, tối đa 15 phút.
+- **Hy-MT3**: chạy ngay trên máy, không gửi chữ đi đâu, tốn khoảng 1,8 GB bộ nhớ.
+  Cần file `models/Hy-MT3-1.8B-Q4_K_M.gguf` tải từ
+  https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF (1,35 GB, giấy phép Apache 2.0).
+  Bấm "Sửa bảng tên…" để quy định cách dịch tên riêng, mỗi dòng một tên, ví dụ
+  `白月 = Bạch Nguyệt`.
+- **DeepL**: cần khoá API của DeepL.
+- **Claude**: cần khoá API, tính tiền theo lượng dùng. Đổi model trong cửa sổ app
+  nếu muốn nhanh hoặc rẻ hơn. Model mặc định, `claude-opus-5-6`, yêu cầu
+  Anthropic lưu dữ liệu 30 ngày.
+
+Khoá API lưu trong Keychain. OCR chạy trên máy. Với các dịch vụ trên mạng, chỉ
+phần chữ đọc được gửi đi, không gửi hình ảnh. Bộ dịch đang chọn gặp lỗi thì app
+báo lỗi, không tự chuyển sang dịch vụ khác.
 
 ## Dành cho người sửa code
 
 - Thêm ngôn ngữ đích: thêm một dòng trong `man_dich/languages.py`.
+- Thêm bộ dịch: viết một file trong `man_dich/translators` rồi khai báo trong
+  `ENGINES`.
+- Chấm điểm bằng video thật: xem `benchmark/README.md`.
 - Chạy kiểm thử: `.venv/bin/python -m pytest`. Gọi Google thật: thêm `-m network`.
 - Dời thư mục hoặc chạy lại `build_app.sh` thì macOS sẽ hỏi lại quyền.

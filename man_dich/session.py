@@ -38,13 +38,16 @@ class LiveSession(QObject):
 
     WORKERS = 3
     SURE_SCORE = 0.95              # câu trọn vẹn đọc chắc từ mức này thì nhận ngay
-    FAST_INTERVAL = 0.12
+    FAST_INTERVAL = 0.12           # đang chờ xác nhận câu mới
+    # Chữ đứng yên hoặc vùng trống đã lâu chừng này giây thì quét thưa ra.
+    SLOWER = ((10.0, 0.6), (1.5, 0.4))
 
     def __init__(self, capturer, ocr, translator, region: Rect, target: str, interval: float = 0.25):
         super().__init__()
         self.capturer, self.ocr, self.translator = capturer, ocr, translator
         self.region, self.target, self.interval = region, target, interval
         self._stop = threading.Event()
+        self._paused = threading.Event()
         self._cond = threading.Condition()
         self._queue: deque[tuple[int, str, tuple]] = deque(maxlen=self.WORKERS)
         self._seq = self._shown = 0
@@ -71,11 +74,33 @@ class LiveSession(QObject):
             if timeout and t.is_alive():
                 t.join(timeout)
 
+    @property
+    def paused(self) -> bool:
+        return self._paused.is_set()
+
+    def pause(self):
+        """Ngừng chụp và đọc, giữ nguyên vùng đã chọn."""
+        self._paused.set()
+
+    def resume(self):
+        self._emit(self.cleared)  # câu cũ có thể đã tắt trong lúc dừng; còn thì sẽ hiện lại ngay
+        self._paused.clear()
+
+    def _pace(self, quiet: float) -> float:
+        return next((wait for after, wait in self.SLOWER if quiet >= after), self.interval)
+
     def _read_loop(self):
         tracker, last_sig, text, sure = SubtitleTracker(), None, "", False
+        quiet_since = time.monotonic()
         while not self._stop.is_set():
+            if self._paused.is_set():
+                # Lúc chạy tiếp thì đọc lại từ đầu, câu cũ đã có trong bộ nhớ đệm.
+                tracker, last_sig, text, sure = SubtitleTracker(), None, "", False
+                quiet_since = time.monotonic()
+                self._stop.wait(0.1)
+                continue
             started = time.monotonic()
-            pause = self.interval
+            pause = self._pace(started - quiet_since)
             try:
                 frame = self.capturer.grab(self.region)
                 sig = frame_signature(frame)
@@ -86,8 +111,11 @@ class LiveSession(QObject):
                 event = tracker.feed(text, sure)
                 if event is not None:
                     self._submit(event)
+                    pause = self.interval
                 if tracker.settling:
                     pause = self.FAST_INTERVAL
+                if event is not None or tracker.settling:
+                    quiet_since = started
             except PermissionMissing as e:
                 self._emit(self.failed, str(e), True)
                 return
@@ -106,8 +134,9 @@ class LiveSession(QObject):
         self._emit(self.changed)
         with self._cond:
             self._seq += 1
-            self._queue.append((self._seq, text, tuple(self._history)))
-            self._history.append(text)
+            self._queue.append((self._seq, text, tuple(h for h in self._history if h != text)))
+            if not self._history or self._history[-1] != text:
+                self._history.append(text)
             self._cond.notify()
 
     def _translate_loop(self):
