@@ -1,4 +1,4 @@
-"""Hy-MT3 1.8B chạy ngay trên máy bằng llama.cpp. Chữ không gửi đi đâu.
+"""Hy-MT3 (bản 1.8B và 7B) chạy ngay trên máy bằng llama.cpp. Chữ không gửi đi đâu.
 
 Mẫu lời nhắc theo trang của model (huggingface.co/tencent/Hy-MT3-1.8B-GGUF).
 Dùng bản tiếng Trung vì khi thử, bản tiếng Anh hay dịch lẫn cả câu trước.
@@ -12,10 +12,11 @@ from ..languages import TARGETS
 from .base import TranslateError
 
 FILE_NAME = "Hy-MT3-1.8B-Q4_K_M.gguf"
+BIG_FILE_NAME = "Hy-MT3-7B-Q4_K_M.gguf"
 
 
-def model_path() -> Path:
-    return Path(os.environ.get("MANDICH_MODELS", PROJECT_DIR / "models")) / FILE_NAME
+def model_path(file_name: str = FILE_NAME) -> Path:
+    return Path(os.environ.get("MANDICH_MODELS", PROJECT_DIR / "models")) / file_name
 
 
 class LocalModel:
@@ -23,7 +24,8 @@ class LocalModel:
 
     CONTEXT = 4096
 
-    def __init__(self):
+    def __init__(self, file_name: str = FILE_NAME):
+        self.file_name = file_name
         self._llm = None
         self._lock = threading.Lock()
 
@@ -38,7 +40,7 @@ class LocalModel:
     def _load(self):
         if self._llm is not None:
             return
-        path = model_path()
+        path = model_path(self.file_name)
         if not path.exists():
             raise TranslateError(f"Chưa có model dịch trên máy. Cần file {path.name} trong thư mục {path.parent}.")
         try:
@@ -69,6 +71,7 @@ class LocalModel:
 
 
 MODEL = LocalModel()
+BIG_MODEL = LocalModel(BIG_FILE_NAME)
 
 
 def parse_names(text: str) -> list[tuple[str, str]]:

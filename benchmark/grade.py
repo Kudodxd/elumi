@@ -26,6 +26,8 @@ def make(args):
     done = {e: results(e) for e in engines}
     groups = defaultdict(list)
     for clip, i, text, context in source_lines():
+        if args.only and clip not in args.only.split(","):
+            continue
         have = [e for e in engines if f"{clip}/{i}" in done[e]]
         if have:
             groups[clip].append((i, text, context, have))
@@ -98,6 +100,7 @@ def main():
     parser.add_argument("action", choices=["make", "result", "chrf"])
     parser.add_argument("--engines", default="local")
     parser.add_argument("--per-clip", type=int, default=12)
+    parser.add_argument("--only", default="", help="chỉ lấy các đoạn này")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--tag", default="")
     args = parser.parse_args()

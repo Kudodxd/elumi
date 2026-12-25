@@ -8,7 +8,8 @@ from PySide6.QtWidgets import QInputDialog
 from man_dich.config import Settings, load_settings
 from man_dich.languages import TARGETS
 from man_dich.translators import TranslateError, make_translator
-from man_dich.translators.local import FILE_NAME, MODEL, LocalModel, LocalTranslator, build_prompt, parse_names, too_long
+from man_dich.translators.local import (
+    BIG_FILE_NAME, BIG_MODEL, FILE_NAME, MODEL, LocalModel, LocalTranslator, build_prompt, parse_names, too_long)
 from test_app import make  # noqa: F401
 
 REAL = Path(__file__).resolve().parent.parent / "models" / FILE_NAME
@@ -52,12 +53,13 @@ def test_numbers_are_kept_and_empty_reply_is_an_error():
         LocalTranslator((), m).translate(["a"], "vi")
 
 
-def test_missing_model_is_explained_and_never_falls_back(monkeypatch):
+@pytest.mark.parametrize("engine, name", [("local", FILE_NAME), ("local7b", BIG_FILE_NAME)])
+def test_missing_model_is_explained_and_never_falls_back(monkeypatch, engine, name):
     import requests
 
     monkeypatch.setattr(requests.Session, "request", lambda *a, **k: pytest.fail("không được gửi chữ ra ngoài"))
-    with pytest.raises(TranslateError, match=FILE_NAME):
-        make_translator(Settings(engine="local")).translate(["hello"], "vi")
+    with pytest.raises(TranslateError, match=name):
+        make_translator(Settings(engine=engine)).translate(["hello"], "vi")
 
 
 def test_window_reports_loading_and_error(qapp, make, monkeypatch):  # noqa: F811
@@ -70,8 +72,15 @@ def test_window_reports_loading_and_error(qapp, make, monkeypatch):  # noqa: F81
     assert w.form.isRowVisible(w.names_button)
     w.names_button.click()
     assert load_settings().names == "白月 = Bạch Nguyệt" and load_settings().engine == "local"
+    w.engine.setCurrentIndex(w.engine.findData("local7b"))
+    assert w.form.isRowVisible(w.names_button) and "không gửi đi đâu" in w.privacy.text()
+    assert wait_until(qapp, lambda: BIG_FILE_NAME in w.status.text(), 5)
     w.engine.setCurrentIndex(w.engine.findData("google"))
     assert not w.form.isRowVisible(w.names_button) and w.status.text() == ""
+
+
+def test_default_engine_is_unchanged():
+    assert Settings().engine == "google"
 
 
 @pytest.mark.skipif(not REAL.exists(), reason="chưa tải model")
@@ -83,3 +92,12 @@ def test_real_model(monkeypatch):
     assert "Bạch Nguyệt" in out[0] and "10" in out[1]
     MODEL.unload()
     assert not MODEL.loaded
+
+
+@pytest.mark.skipif(not (REAL.parent / BIG_FILE_NAME).exists(), reason="chưa tải model 7B")
+def test_real_big_model(monkeypatch):
+    monkeypatch.setenv("MANDICH_MODELS", str(REAL.parent))
+    out = make_translator(Settings(engine="local7b", names="白月 = Bạch Nguyệt")).translate(["白月睡了吗"], "vi", ("谢谢爸",))
+    assert "Bạch Nguyệt" in out[0] and not MODEL.loaded
+    BIG_MODEL.unload()
+    assert not BIG_MODEL.loaded

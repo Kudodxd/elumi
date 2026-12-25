@@ -14,7 +14,7 @@ API_KEYS = {
     "deepl": ("deepl-api-key", "DEEPL_API_KEY"),
 }
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
-ENGINES = ("google", "local", "deepl", "claude")
+ENGINES = ("google", "local", "local7b", "apple", "deepl", "claude")
 
 
 @dataclass

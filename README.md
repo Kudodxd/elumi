@@ -34,11 +34,19 @@ Chọn trong mục "Dịch bằng" của cửa sổ app.
 - **Google Translate** (mặc định): không cần khoá. Đây là địa chỉ không chính
   thức nên Google có thể chặn khi gọi nhiều. Lúc bị chặn, app hiện câu gốc và tự
   chờ, mỗi lần lâu gấp đôi, tối đa 15 phút.
-- **Hy-MT3**: chạy ngay trên máy, không gửi chữ đi đâu, tốn khoảng 1,8 GB bộ nhớ.
+- **Hy-MT3 1.8B**: chạy ngay trên máy, không gửi chữ đi đâu, tốn khoảng 1,9 GB bộ nhớ.
   Cần file `models/Hy-MT3-1.8B-Q4_K_M.gguf` tải từ
   https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF (1,35 GB, giấy phép Apache 2.0).
   Bấm "Sửa bảng tên…" để quy định cách dịch tên riêng, mỗi dòng một tên, ví dụ
   `白月 = Bạch Nguyệt`.
+- **Hy-MT3 7B**: cùng loại, dịch đúng hơn nhưng chậm hơn khoảng 5 lần (thường 1,4
+  đến 2 giây mỗi câu trên máy M4) và tốn khoảng 6 GB bộ nhớ. Cần file
+  `models/Hy-MT3-7B-Q4_K_M.gguf` tải từ
+  https://huggingface.co/tencent/Hy-MT3-7B-GGUF (5,15 GB, giấy phép Apache 2.0).
+- **Apple Translation**: có sẵn trong macOS 26.4 trở lên, chạy trên máy và nhanh
+  nhất, nhưng hay để nguyên tên kiểu Bai Yue và dịch phim kém hơn Hy-MT3. Gói
+  ngôn ngữ thêm trong Cài đặt hệ thống › Cài đặt chung › Ngôn ngữ & Vùng › Ngôn
+  ngữ dịch; app không tự tải. Cần công cụ Swift của Xcode để biên dịch lần đầu.
 - **DeepL**: cần khoá API của DeepL.
 - **Claude**: cần khoá API, tính tiền theo lượng dùng. Đổi model trong cửa sổ app
   nếu muốn nhanh hoặc rẻ hơn. Model mặc định, `claude-opus-5-6`, yêu cầu

@@ -17,6 +17,9 @@ test-output/
 recordings/
 backup/
 
+# Chương trình kèm theo, biên dịch lại được từ mã nguồn
+helpers/build/
+
 # Model tải về
 models/
 *.gguf

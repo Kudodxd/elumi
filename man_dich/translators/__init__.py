@@ -3,11 +3,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..config import Settings, load_api_key
+from .apple import HELPER, AppleTranslator
 from .base import Backoff, CachedTranslator, PoliteTranslator, RateLimited, TranslateError
 from .claude import ClaudeTranslator
 from .deepl import DeepLTranslator
 from .google import GoogleTranslator
-from .local import MODEL, LocalTranslator, parse_names
+from .local import BIG_MODEL, MODEL, LocalTranslator, parse_names
 
 
 @dataclass(frozen=True)
@@ -19,13 +20,19 @@ class Engine:
     build: Callable[[Settings], object]
     prepare: Callable[[], None] | None = None  # việc nặng cần làm trước ở luồng nền
     release: Callable[[], None] | None = None  # trả lại bộ nhớ khi không dùng nữa
+    on_device: bool = False  # dịch ngay trên máy, chữ không gửi đi đâu
+    uses_names: bool = False  # dùng được bảng tên riêng
 
 
 ENGINES = {e.id: e for e in (
     Engine("google", "Google Translate", "Google Translate (không cần khoá)", False,
            lambda s: GoogleTranslator()),
-    Engine("local", "Hy-MT3", "Hy-MT3 (chạy trên máy, không gửi chữ đi)", False,
-           lambda s: LocalTranslator(parse_names(s.names)), MODEL.load, MODEL.unload),
+    Engine("local", "Hy-MT3", "Hy-MT3 1.8B (chạy trên máy, không gửi chữ đi)", False,
+           lambda s: LocalTranslator(parse_names(s.names)), MODEL.load, MODEL.unload, True, True),
+    Engine("local7b", "Hy-MT3 7B", "Hy-MT3 7B (chạy trên máy, dịch kỹ hơn nhưng chậm)", False,
+           lambda s: LocalTranslator(parse_names(s.names), BIG_MODEL), BIG_MODEL.load, BIG_MODEL.unload, True, True),
+    Engine("apple", "Apple Translation", "Apple Translation (chạy trên máy, nhanh nhất)", False,
+           lambda s: AppleTranslator(), HELPER.load, HELPER.unload, True),
     Engine("deepl", "DeepL", "DeepL (cần khoá API)", True,
            lambda s: DeepLTranslator(load_api_key("deepl"))),
     Engine("claude", "Claude", "Claude (cần khoá API)", True,

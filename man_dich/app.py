@@ -135,10 +135,10 @@ class ControlWindow(QWidget):
         engine = ENGINES[self.settings.engine]
         self.form.setRowVisible(self.model, engine.id == "claude")
         self.form.setRowVisible(self.key_row, engine.needs_key)
-        self.form.setRowVisible(self.names_button, engine.id == "local")
+        self.form.setRowVisible(self.names_button, engine.uses_names)
         self.key.clear()
         self.privacy.setText(
-            "Chữ được đọc và dịch ngay trên máy, không gửi đi đâu." if engine.id == "local" else
+            "Chữ được đọc và dịch ngay trên máy, không gửi đi đâu." if engine.on_device else
             "Chữ được đọc ngay trên máy. Chỉ phần chữ đọc được, không phải hình ảnh, gửi tới "
             f"{engine.name} để dịch.")
         self.adjustSize()
