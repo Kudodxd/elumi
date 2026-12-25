@@ -56,6 +56,8 @@ def test_two_line_subtitle_and_two_speakers_are_kept_whole():
     assert s.select(two, 1.2) == two
     left = [(480, 110, 1020, 150), (480, 160, 800, 200)]  # căn trái, cả khối cân giữa
     assert s.select(left, 1.2) == left
+    tags = [(100, 160, 260, 200), (1240, 160, 1400, 200)]  # hai nhãn đối xứng hai bên câu phụ đề
+    assert s.select([sub(700), *tags], 1.2) == [sub(700)]
     halves = [(400, 160, 640, 200), (800, 160, 1100, 200)]  # hai câu cách xa trên cùng một dòng
     assert s.select(halves, 1.2) == halves
 

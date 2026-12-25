@@ -21,7 +21,11 @@ hình → bật "Màn Dịch", rồi thoát và mở lại app.
 - **Dịch tiếp vùng phụ đề cũ**: dùng lại vùng của lần trước, không phải kéo chọn.
 - **Dịch một vùng màn hình**: kéo chuột bao quanh vùng cần dịch. Bản dịch đè lên
   chữ gốc. Bấm chuột hoặc Esc để đóng.
-- Khi video đang toàn màn hình: đưa chuột lên mép trên để hiện thanh menu, bấm 译.
+- Phím tắt, dùng được cả khi video đang toàn màn hình: **⌃⌥D** dịch lại vùng cũ
+  hoặc dừng, **⌃⌥P** tạm dừng hoặc dịch tiếp, **⌃⌥R** chọn vùng phụ đề mới.
+
+Sau vài câu đầu, app nhận ra cỡ chữ và vị trí của phụ đề rồi bỏ qua chữ có sẵn
+trong cảnh phim. Chữ của cảnh nằm sát ngay cạnh phụ đề thì vẫn có thể bị đọc lẫn.
 
 ## Dịch bằng gì
 

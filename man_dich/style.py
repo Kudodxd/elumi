@@ -39,7 +39,7 @@ class SubtitleStyle:
         self._frame = merge_rows(boxes, gap)
         if self.known is None or not self._frame:
             return self._frame
-        chosen = self._match(boxes)
+        chosen = self._match(self._frame)
         now = self._clock()
         if chosen:
             self._lost_since = None
@@ -88,7 +88,8 @@ class SubtitleStyle:
                     if all(b[0] - a[2] < 6 * size for a, b in zip(row[i:j], row[i + 1:j]))]
             good = [r for r in runs if centred(r)]
             if good:
-                kept.append(max(good, key=lambda r: r[-1][2] - r[0][0]))
+                # Cụm nhỏ nhất đã cân giữa: nhãn đối xứng hai bên không bị tính chung.
+                kept.append(min(good, key=len))
             else:
                 aside.append(row)
         # Hai người nói, mỗi người một dòng căn trái: dòng dài cân giữa, dòng ngắn thẳng lề với nó.
