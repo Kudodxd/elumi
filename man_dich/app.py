@@ -1,0 +1,348 @@
+"""Cửa sổ điều khiển, biểu tượng thanh menu và phần nối các bộ phận với nhau."""
+import threading
+
+from PySide6.QtCore import QObject, QRect, Qt, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
+
+from . import capture, config
+from .capture import Rect, ScreenCapturer
+from .languages import TARGETS
+from .macos import activate_app, use_accessory_mode
+from .ocr import LIVE_SIDE, SCREEN_SIDE, OcrEngine
+from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SubtitleOverlay
+from .session import LiveSession, RegionJob
+from .translate import TranslateError, make_translator
+
+LIVE, REGION = "live", "region"
+HINTS = {
+    LIVE: "Kéo chuột bao quanh dải phụ đề · Esc để huỷ",
+    REGION: "Kéo chuột bao quanh vùng cần dịch · Esc để huỷ",
+}
+
+
+def app_icon() -> QIcon:
+    pix = QPixmap(64, 64)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    font = QFont()
+    font.setPixelSize(50)
+    font.setBold(True)
+    p.setFont(font)
+    p.setPen(QColor("black"))
+    p.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, "译")
+    p.end()
+    icon = QIcon(pix)
+    icon.setIsMask(True)  # macOS tự đổi màu theo thanh menu sáng hoặc tối
+    return icon
+
+
+class ControlWindow(QWidget):
+    start = Signal(str)
+    stop = Signal()
+    changed = Signal()
+
+    def __init__(self, settings: config.Settings):
+        super().__init__()
+        self.settings = settings
+        self.setWindowTitle("Màn Dịch")
+        self.setFixedWidth(430)
+
+        self.live_button = QPushButton("Dịch phụ đề trực tiếp")
+        self.region_button = QPushButton("Dịch một vùng màn hình")
+        self.stop_button = QPushButton("Dừng dịch phụ đề")
+        for b in (self.live_button, self.region_button, self.stop_button):
+            b.setMinimumHeight(40)
+        self.live_button.setDefault(True)
+        self.live_button.clicked.connect(lambda: self.start.emit(LIVE))
+        self.region_button.clicked.connect(lambda: self.start.emit(REGION))
+        self.stop_button.clicked.connect(self.stop)
+        self.stop_button.hide()
+
+        self.permission_label = QLabel()
+        self.permission_label.setWordWrap(True)
+        self.permission_button = QPushButton("Mở Cài đặt hệ thống")
+        self.permission_button.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl(capture.PERMISSION_URL)))
+
+        self.target = QComboBox()
+        for lang in TARGETS.values():
+            self.target.addItem(lang.name, lang.code)
+        self.target.setCurrentIndex(self.target.findData(settings.target))
+        self.engine = QComboBox()
+        self.engine.addItem("Google Translate (không cần khoá)", "google")
+        self.engine.addItem("Claude (cần khoá API)", "claude")
+        self.engine.setCurrentIndex(self.engine.findData(settings.engine))
+        self.model = QLineEdit(settings.claude_model)
+        self.key = QLineEdit()
+        self.key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key.setPlaceholderText("Dán khoá rồi bấm Lưu")
+        self.key_button = QPushButton("Lưu")
+        self.key_button.clicked.connect(self._save_key)
+        key_row = QWidget()
+        row = QHBoxLayout(key_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.key, 1)
+        row.addWidget(self.key_button)
+
+        self.form = QFormLayout()
+        self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self.form.addRow("Dịch sang", self.target)
+        self.form.addRow("Dịch bằng", self.engine)
+        self.form.addRow("Model Claude", self.model)
+        self.form.addRow("Khoá API", key_row)
+        self.key_row = key_row
+
+        self.privacy = QLabel()
+        self.privacy.setWordWrap(True)
+        self.privacy.setStyleSheet("color: gray; font-size: 11px;")
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+        layout.addWidget(self.permission_label)
+        layout.addWidget(self.permission_button)
+        layout.addWidget(self.live_button)
+        layout.addWidget(self.region_button)
+        layout.addWidget(self.stop_button)
+        layout.addSpacing(4)
+        layout.addLayout(self.form)
+        layout.addWidget(self.status)
+        layout.addWidget(self.privacy)
+
+        self.target.currentIndexChanged.connect(self._apply)
+        self.engine.currentIndexChanged.connect(self._apply)
+        self.model.editingFinished.connect(self._apply)
+        self._refresh_engine()
+
+    def _refresh_engine(self):
+        claude = self.settings.engine == "claude"
+        self.form.setRowVisible(self.model, claude)
+        self.form.setRowVisible(self.key_row, claude)
+        self.privacy.setText(
+            "Chữ được đọc ngay trên máy. Chỉ phần chữ đọc được, không phải hình ảnh, gửi tới "
+            f"{'Claude' if claude else 'Google Translate'} để dịch.")
+        self.adjustSize()
+
+    def _apply(self):
+        self.settings.target = self.target.currentData()
+        self.settings.engine = self.engine.currentData()
+        self.settings.claude_model = self.model.text().strip() or config.DEFAULT_CLAUDE_MODEL
+        self._refresh_engine()
+        self.changed.emit()
+
+    def _save_key(self):
+        if not self.key.text().strip():
+            return
+        try:
+            config.save_api_key(self.key.text())
+        except Exception as e:
+            self.status.setText(f"Không lưu được khoá vào Keychain: {e}")
+            return
+        self.key.clear()
+        self.status.setText("Đã lưu khoá API vào Keychain.")
+        self.changed.emit()
+
+    def set_permission(self, granted: bool):
+        self.permission_label.setVisible(not granted)
+        self.permission_button.setVisible(not granted)
+        self.permission_label.setText("" if granted else capture.permission_message())
+        self.adjustSize()
+
+    def set_running(self, running: bool):
+        self.live_button.setVisible(not running)
+        self.stop_button.setVisible(running)
+        self.adjustSize()
+
+
+class Controller(QObject):
+    def __init__(self, settings=None, capturer=None, has_permission=capture.has_permission,
+                 translator_factory=make_translator):
+        super().__init__()
+        self.settings = settings or config.load_settings()
+        self.capturer = capturer or ScreenCapturer()
+        self.has_permission = has_permission
+        self.translator_factory = translator_factory
+        self.live_ocr = OcrEngine(LIVE_SIDE)
+        self.screen_ocr = OcrEngine(SCREEN_SIDE, merge_gap=0.8)
+        self._translator = None
+        self.session = self.job = self.overlay = self.frame = self.in_place = None
+        self.selectors = []
+
+        self.window = ControlWindow(self.settings)
+        self.window.start.connect(self.choose_region)
+        self.window.stop.connect(self.stop_live)
+        self.window.changed.connect(self._settings_changed)
+
+        self.tray = QSystemTrayIcon(app_icon(), self)
+        self.tray.setToolTip("Màn Dịch")
+        menu = QMenu()
+        self.live_action = menu.addAction("Dịch phụ đề trực tiếp", lambda: self.choose_region(LIVE))
+        menu.addAction("Dịch một vùng màn hình", lambda: self.choose_region(REGION))
+        self.stop_action = menu.addAction("Dừng dịch phụ đề", self.stop_live)
+        self.stop_action.setEnabled(False)
+        menu.addSeparator()
+        menu.addAction("Mở cửa sổ Màn Dịch", self.show_window)
+        quit_action: QAction = menu.addAction("Thoát")
+        quit_action.triggered.connect(QApplication.quit)
+        self._menu = menu
+        self.tray.setContextMenu(menu)
+
+    def run(self, ask_permission: bool = True):
+        self.tray.show()
+        granted = self.has_permission()
+        self.window.set_permission(granted)
+        self.show_window()
+        if not granted and ask_permission:
+            capture.request_permission()  # macOS tự hiện hộp thoại của nó
+        threading.Thread(target=self.live_ocr.load, daemon=True).start()
+
+    def show_window(self):
+        self.window.set_permission(self.has_permission())
+        self.window.show()
+        activate_app()
+        self.window.raise_()
+
+    def _settings_changed(self):
+        self._translator = None
+        try:
+            config.save_settings(self.settings)
+        except OSError as e:
+            self.window.status.setText(f"Không lưu được cài đặt: {e}")
+
+    def _get_translator(self):
+        if self._translator is None:
+            self._translator = self.translator_factory(self.settings)
+        return self._translator
+
+    def choose_region(self, mode: str):
+        """Kiểm tra quyền trước, rồi mới cho chọn vùng."""
+        if not self.has_permission():
+            self.show_window()
+            return
+        self.close_in_place()
+        self._close_selectors()
+        self.window.hide()
+        for screen in QGuiApplication.screens():
+            selector = RegionSelector(screen, HINTS[mode])
+            selector.selected.connect(lambda rect, m=mode: self._region_chosen(m, rect))
+            selector.cancelled.connect(self._selection_cancelled)
+            self.selectors.append(selector)
+            selector.begin()
+
+    def _close_selectors(self):
+        for s in self.selectors:
+            s.close()
+            s.deleteLater()
+        self.selectors = []
+
+    def _selection_cancelled(self):
+        self._close_selectors()
+        self.show_window()
+
+    def _region_chosen(self, mode: str, rect: QRect):
+        self._close_selectors()
+        try:
+            translator = self._get_translator()
+        except TranslateError as e:
+            self.window.status.setText(str(e))
+            self.show_window()
+            return
+        if mode == LIVE:
+            self.start_live(rect, translator)
+        else:
+            self.translate_once(rect, translator)
+
+    # Dịch phụ đề trực tiếp
+
+    def start_live(self, rect: QRect, translator):
+        self.stop_live()
+        self.frame = RegionFrame(rect)
+        self.overlay = SubtitleOverlay(rect, self.settings.font_size)
+        self.overlay.closed.connect(self.stop_live)
+        self.session = LiveSession(self.capturer, self.live_ocr, translator,
+                                   Rect(rect.x(), rect.y(), rect.width(), rect.height()),
+                                   self.settings.target)
+        self.session.translated.connect(lambda _src, text: self.overlay and self.overlay.show_translation(text))
+        self.session.changed.connect(lambda: self.overlay and self.overlay.source_changed())
+        self.session.cleared.connect(lambda: self.overlay and self.overlay.source_cleared())
+        self.session.failed.connect(self._live_failed)
+        self.frame.show()
+        self.overlay.show()
+        self.session.start()
+        self._set_running(True)
+
+    def _live_failed(self, message: str, fatal: bool):
+        if fatal:
+            self.stop_live()
+            self.window.status.setText(message)
+            self.show_window()
+        elif self.overlay:
+            self.overlay.show_note(message)
+
+    def stop_live(self):
+        if self.session:
+            self.session.stop()
+        for w in (self.overlay, self.frame):
+            if w:
+                w.close()
+                w.deleteLater()
+        self.session = self.overlay = self.frame = None
+        self._set_running(False)
+
+    def _set_running(self, running: bool):
+        self.window.set_running(running)
+        self.live_action.setEnabled(not running)
+        self.stop_action.setEnabled(running)
+
+    # Dịch một vùng
+
+    def translate_once(self, rect: QRect, translator):
+        self.tray.setToolTip("Màn Dịch: đang dịch…")
+        self.job = RegionJob(self.capturer, self.screen_ocr, translator,
+                             Rect(rect.x(), rect.y(), rect.width(), rect.height()),
+                             self.settings.target)
+        self.job.done.connect(lambda items: self._region_done(rect, items))
+        self.job.failed.connect(self._region_failed)
+        self.job.start()
+
+    def _region_done(self, rect: QRect, items):
+        self.tray.setToolTip("Màn Dịch")
+        if not items:
+            self._region_failed("Không đọc thấy chữ nào trong vùng đã chọn.")
+            return
+        self.window.status.setText("")
+        self.in_place = InPlaceOverlay(rect, items)
+        self.in_place.closed.connect(self.close_in_place)
+        self.in_place.show()
+        activate_app()
+        self.in_place.activateWindow()
+
+    def _region_failed(self, message: str):
+        self.tray.setToolTip("Màn Dịch")
+        self.window.status.setText(message)
+        self.show_window()
+
+    def close_in_place(self):
+        if self.in_place:
+            self.in_place.close()
+            self.in_place.deleteLater()
+            self.in_place = None
+
+    def shutdown(self):
+        self.stop_live()
+        self.close_in_place()
+        self._close_selectors()
+        self.tray.hide()
+
+
+def create_app(argv) -> QApplication:
+    app = QApplication(argv)
+    app.setApplicationName("Màn Dịch")
+    app.setQuitOnLastWindowClosed(False)
+    use_accessory_mode()
+    return app

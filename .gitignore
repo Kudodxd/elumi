@@ -1,0 +1,30 @@
+# Môi trường và bộ nhớ đệm
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# Tạo ra khi chạy hoặc khi thử
+Màn Dịch.app/
+*.app/
+man-dich.log
+*.log
+.man-dich.lock
+settings.json
+settings.json.tmp
+test-output/
+recordings/
+backup/
+
+# Model tải về
+models/
+*.gguf
+*.onnx
+*.safetensors
+
+# Khoá và bí mật
+.env
+.env.*
+*.key
+*.pem

@@ -1,0 +1,190 @@
+"""Vòng lặp dịch phụ đề và lượt dịch một vùng, chạy ngoài luồng giao diện."""
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+from PySide6.QtCore import QObject, Signal
+
+from .capture import CaptureError, PermissionMissing, Rect
+from .textutil import Block, SubtitleTracker, group_blocks, lines_to_text
+from .translate import TranslateError
+
+
+def frame_signature(bgr: np.ndarray) -> np.ndarray:
+    small = cv2.resize(bgr, (160, 40), interpolation=cv2.INTER_AREA)
+    return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.int16)
+
+
+def frame_changed(a, b, threshold: int = 10) -> bool:
+    return a is None or int(np.abs(a - b).max()) > threshold
+
+
+class LiveSession(QObject):
+    """Một luồng đọc chữ, vài luồng dịch: mạng chậm không làm lỡ phụ đề.
+
+    Google thường mất 0,5–2,5 giây cho một câu mới, có khi lâu hơn thời gian
+    phụ đề đứng trên màn hình. Vì vậy các câu được dịch song song, và bản dịch
+    đến muộn vẫn được hiện, trừ khi đã hiện bản dịch của câu mới hơn.
+    """
+
+    changed = Signal()              # phụ đề vừa sang câu mới, bản dịch chưa có
+    translated = Signal(str, str)   # câu gốc, bản dịch
+    cleared = Signal()              # phụ đề gốc đã biến mất
+    failed = Signal(str, bool)      # thông báo, có phải dừng hẳn không
+
+    WORKERS = 3
+    FAST_INTERVAL = 0.12
+
+    def __init__(self, capturer, ocr, translator, region: Rect, target: str, interval: float = 0.25):
+        super().__init__()
+        self.capturer, self.ocr, self.translator = capturer, ocr, translator
+        self.region, self.target, self.interval = region, target, interval
+        self._stop = threading.Event()
+        self._cond = threading.Condition()
+        self._queue: deque[tuple[int, str, tuple]] = deque(maxlen=self.WORKERS)
+        self._seq = self._shown = 0
+        self._history: deque[str] = deque(maxlen=3)
+        self._reader = threading.Thread(target=self._read_loop, name="doc-phu-de", daemon=True)
+        self._workers = [
+            threading.Thread(target=self._translate_loop, name=f"dich-phu-de-{i}", daemon=True)
+            for i in range(self.WORKERS)
+        ]
+
+    def start(self):
+        self._reader.start()
+        self.start_workers()
+
+    def start_workers(self):
+        for t in self._workers:
+            t.start()
+
+    def stop(self, timeout: float = 0.0):
+        self._stop.set()
+        with self._cond:
+            self._cond.notify_all()
+        for t in (self._reader, *self._workers):
+            if timeout and t.is_alive():
+                t.join(timeout)
+
+    def _read_loop(self):
+        tracker, last_sig, text = SubtitleTracker(), None, ""
+        while not self._stop.is_set():
+            started = time.monotonic()
+            pause = self.interval
+            try:
+                frame = self.capturer.grab(self.region)
+                sig = frame_signature(frame)
+                if frame_changed(last_sig, sig):
+                    text, last_sig = lines_to_text(self.ocr.read(frame)), sig
+                event = tracker.feed(text)
+                if event is not None:
+                    self._submit(event)
+                if tracker.settling:
+                    pause = self.FAST_INTERVAL
+            except PermissionMissing as e:
+                self._emit(self.failed, str(e), True)
+                return
+            except CaptureError as e:
+                self._emit(self.failed, str(e), False)
+                pause = 1.0
+            except Exception as e:
+                self._emit(self.failed, f"Lỗi khi đọc chữ: {e}", False)
+                pause = 1.0
+            self._stop.wait(max(0.02, pause - (time.monotonic() - started)))
+
+    def _submit(self, text: str):
+        if not text:
+            self._emit(self.cleared)
+            return
+        self._emit(self.changed)
+        with self._cond:
+            self._seq += 1
+            self._queue.append((self._seq, text, tuple(self._history)))
+            self._history.append(text)
+            self._cond.notify()
+
+    def _translate_loop(self):
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._queue or self._stop.is_set())
+                if self._stop.is_set():
+                    return
+                seq, text, context = self._queue.popleft()
+            try:
+                result = self.translator.translate([text], self.target, context)[0]
+            except TranslateError as e:
+                self._emit(self.failed, str(e), False)
+                continue
+            except Exception as e:
+                self._emit(self.failed, f"Lỗi khi dịch: {e}", False)
+                continue
+            with self._cond:
+                if seq > self._shown:
+                    self._shown = seq
+                    self._emit(self.translated, text, result)
+
+    def _emit(self, signal, *args):
+        if not self._stop.is_set():
+            signal.emit(*args)
+
+
+@dataclass
+class PlacedText:
+    """Bản dịch kèm vị trí, tính bằng điểm và tương đối với góc vùng đã chọn."""
+    text: str
+    x: float
+    y: float
+    w: float
+    h: float
+    line_height: float
+    background: tuple[int, int, int]
+
+
+def background_color(bgr: np.ndarray, b: Block) -> tuple[int, int, int]:
+    """Màu nền quanh đoạn chữ, lấy trung vị của viền khung."""
+    y0, y1 = max(0, int(b.y0) - 2), min(bgr.shape[0], int(b.y1) + 3)
+    x0, x1 = max(0, int(b.x0) - 2), min(bgr.shape[1], int(b.x1) + 3)
+    area = bgr[y0:y1, x0:x1]
+    edge = np.concatenate([area[0], area[-1], area[:, 0], area[:, -1]])
+    blue, green, red = np.median(edge, axis=0)
+    return int(red), int(green), int(blue)
+
+
+def translate_region(capturer, ocr, translator, region: Rect, target: str) -> list[PlacedText]:
+    frame = capturer.grab(region)
+    blocks = group_blocks(ocr.read(frame))
+    if not blocks:
+        return []
+    texts = translator.translate([b.text for b in blocks], target)
+    sx, sy = frame.shape[1] / region.w, frame.shape[0] / region.h
+    return [
+        PlacedText(t, b.x0 / sx, b.y0 / sy, (b.x1 - b.x0) / sx, (b.y1 - b.y0) / sy,
+                   b.line_height / sy, background_color(frame, b))
+        for t, b in zip(texts, blocks, strict=True)
+    ]
+
+
+class RegionJob(QObject):
+    """Dịch một vùng đúng một lần."""
+
+    done = Signal(list)
+    failed = Signal(str)
+
+    def __init__(self, capturer, ocr, translator, region: Rect, target: str):
+        super().__init__()
+        self._args = (capturer, ocr, translator, region, target)
+        self._thread = threading.Thread(target=self._run, name="dich-vung", daemon=True)
+
+    def start(self):
+        self._thread.start()
+
+    def _run(self):
+        try:
+            self.done.emit(translate_region(*self._args))
+        except (CaptureError, TranslateError) as e:
+            self.failed.emit(str(e))
+        except Exception as e:
+            self.failed.emit(f"Lỗi khi dịch vùng: {e}")
