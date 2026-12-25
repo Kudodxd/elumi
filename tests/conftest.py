@@ -16,7 +16,8 @@ FONT = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"
 def isolated(tmp_path, monkeypatch):
     """Không đụng tới cài đặt, Keychain hay khoá API thật của người dùng."""
     monkeypatch.setenv("MANDICH_HOME", str(tmp_path))
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for name in ("ANTHROPIC_API_KEY", "DEEPL_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     import keyring
 
     store = {}

@@ -8,9 +8,13 @@ from .languages import DEFAULT_TARGET, TARGETS
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 KEYCHAIN_SERVICE = "man-dich"
-KEYCHAIN_USER = "anthropic-api-key"
+# Bộ dịch cần khoá -> (tên trong Keychain, biến môi trường thay thế)
+API_KEYS = {
+    "claude": ("anthropic-api-key", "ANTHROPIC_API_KEY"),
+    "deepl": ("deepl-api-key", "DEEPL_API_KEY"),
+}
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
-ENGINES = ("google", "claude")
+ENGINES = ("google", "deepl", "claude")
 
 
 @dataclass
@@ -53,19 +57,20 @@ def save_settings(settings: Settings) -> None:
     tmp.replace(path)
 
 
-def load_api_key() -> str | None:
+def load_api_key(engine: str) -> str | None:
     """Biến môi trường được ưu tiên, sau đó tới Keychain."""
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return os.environ["ANTHROPIC_API_KEY"]
+    user, env = API_KEYS[engine]
+    if os.environ.get(env):
+        return os.environ[env]
     try:
         import keyring
 
-        return keyring.get_password(KEYCHAIN_SERVICE, KEYCHAIN_USER)
+        return keyring.get_password(KEYCHAIN_SERVICE, user)
     except Exception:  # Keychain bị khoá hoặc người dùng từ chối
         return None
 
 
-def save_api_key(key: str) -> None:
+def save_api_key(engine: str, key: str) -> None:
     import keyring
 
-    keyring.set_password(KEYCHAIN_SERVICE, KEYCHAIN_USER, key.strip())
+    keyring.set_password(KEYCHAIN_SERVICE, API_KEYS[engine][0], key.strip())

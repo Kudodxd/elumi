@@ -13,7 +13,7 @@ from .macos import activate_app, use_accessory_mode
 from .ocr import LIVE_SIDE, SCREEN_SIDE, OcrEngine
 from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SubtitleOverlay
 from .session import LiveSession, RegionJob
-from .translate import TranslateError, make_translator
+from .translators import ENGINES, TranslateError, make_translator
 
 LIVE, REGION = "live", "region"
 HINTS = {
@@ -72,8 +72,8 @@ class ControlWindow(QWidget):
             self.target.addItem(lang.name, lang.code)
         self.target.setCurrentIndex(self.target.findData(settings.target))
         self.engine = QComboBox()
-        self.engine.addItem("Google Translate (không cần khoá)", "google")
-        self.engine.addItem("Claude (cần khoá API)", "claude")
+        for engine in ENGINES.values():
+            self.engine.addItem(engine.label, engine.id)
         self.engine.setCurrentIndex(self.engine.findData(settings.engine))
         self.model = QLineEdit(settings.claude_model)
         self.key = QLineEdit()
@@ -120,12 +120,13 @@ class ControlWindow(QWidget):
         self._refresh_engine()
 
     def _refresh_engine(self):
-        claude = self.settings.engine == "claude"
-        self.form.setRowVisible(self.model, claude)
-        self.form.setRowVisible(self.key_row, claude)
+        engine = ENGINES[self.settings.engine]
+        self.form.setRowVisible(self.model, engine.id == "claude")
+        self.form.setRowVisible(self.key_row, engine.needs_key)
+        self.key.clear()
         self.privacy.setText(
             "Chữ được đọc ngay trên máy. Chỉ phần chữ đọc được, không phải hình ảnh, gửi tới "
-            f"{'Claude' if claude else 'Google Translate'} để dịch.")
+            f"{engine.name} để dịch.")
         self.adjustSize()
 
     def _apply(self):
@@ -139,12 +140,12 @@ class ControlWindow(QWidget):
         if not self.key.text().strip():
             return
         try:
-            config.save_api_key(self.key.text())
+            config.save_api_key(self.settings.engine, self.key.text())
         except Exception as e:
             self.status.setText(f"Không lưu được khoá vào Keychain: {e}")
             return
         self.key.clear()
-        self.status.setText("Đã lưu khoá API vào Keychain.")
+        self.status.setText(f"Đã lưu khoá {ENGINES[self.settings.engine].name} vào Keychain.")
         self.changed.emit()
 
     def set_permission(self, granted: bool):
@@ -268,6 +269,8 @@ class Controller(QObject):
                                    Rect(rect.x(), rect.y(), rect.width(), rect.height()),
                                    self.settings.target)
         self.session.translated.connect(lambda _src, text: self.overlay and self.overlay.show_translation(text))
+        self.session.untranslated.connect(
+            lambda src, why: self.overlay and self.overlay.show_untranslated(src, why))
         self.session.changed.connect(lambda: self.overlay and self.overlay.source_changed())
         self.session.cleared.connect(lambda: self.overlay and self.overlay.source_cleared())
         self.session.failed.connect(self._live_failed)

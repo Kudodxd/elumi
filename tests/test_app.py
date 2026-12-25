@@ -13,7 +13,7 @@ from man_dich.config import Settings
 from man_dich.overlay import RegionSelector, SubtitleOverlay, fit_font, place_beside
 from man_dich.session import LiveSession, PlacedText, Rect, translate_region
 from man_dich.ocr import SCREEN_SIDE, OcrEngine
-from man_dich.translate import TranslateError
+from man_dich.translators import RateLimited, TranslateError
 
 
 class FakeCapturer:
@@ -280,7 +280,25 @@ def test_settings_round_trip_and_key_not_in_file(qapp, make, isolated):
     s = config.load_settings()
     assert (s.target, s.engine) == ("ja", "claude")
     assert "test-key" not in config.settings_path().read_text()
-    assert config.load_api_key() == "test-key-not-real" and c.window.key.text() == ""
+    assert config.load_api_key("claude") == "test-key-not-real" and c.window.key.text() == ""
+
+
+def test_key_field_follows_engine(qapp, make):
+    w = make([subtitle_image([])]).window
+    for engine, key, model in (("google", False, False), ("deepl", True, False), ("claude", True, True)):
+        w.engine.setCurrentIndex(w.engine.findData(engine))
+        assert (w.form.isRowVisible(w.key_row), w.form.isRowVisible(w.model)) == (key, model)
+    w.key.setText("nhap-do-dang")
+    w.engine.setCurrentIndex(w.engine.findData("deepl"))
+    assert w.key.text() == ""  # không để khoá của bộ dịch này rơi sang bộ dịch kia
+
+
+def test_untranslated_line_shows_source_and_reason(qapp):
+    o = SubtitleOverlay(QRect(100, 100, 600, 60), 24)
+    o.show_untranslated("我都记在心里", "Google Translate đang chặn vì gọi quá nhiều. Thử lại sau 30 giây.")
+    assert o.label.text() == "我都记在心里" and "30 giây" in o.note.text() and not o.note.isHidden()
+    o.show_translation("Tôi ghi nhớ hết")
+    assert o.label.text() == "Tôi ghi nhớ hết" and o.note.isHidden()
 
 
 @pytest.mark.parametrize("content", ["", "[1]", '{"engine": "x", "target": "zz", "font_size": "a", "la": 1}'])

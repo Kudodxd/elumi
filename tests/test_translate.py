@@ -6,7 +6,12 @@ import requests
 
 from man_dich.config import Settings
 from man_dich.languages import TARGETS
-from man_dich.translate import CachedTranslator, ClaudeTranslator, GoogleTranslator, TranslateError, make_translator
+from man_dich import config
+from man_dich.translators import (
+    ENGINES, Backoff, CachedTranslator, ClaudeTranslator, DeepLTranslator, GoogleTranslator, PoliteTranslator,
+    RateLimited, TranslateError, make_translator,
+)
+from man_dich.translators.deepl import FREE, MAIN
 
 
 class FakeSession:
@@ -18,7 +23,7 @@ class FakeSession:
         if isinstance(self.reply, Exception):
             raise self.reply
         body = self.reply(data["q"]) if callable(self.reply) else self.reply
-        return NS(status_code=self.status, json=lambda: body)
+        return NS(status_code=self.status, json=lambda: body, headers={})
 
 
 def google_reply(q):
@@ -126,8 +131,171 @@ def test_cache_avoids_repeat_calls():
     assert calls == [(("a", "b"), "vi"), (("b",), "en")]
 
 
+@pytest.mark.parametrize("a,b", [("100 yen", "10 yen"), ("Do it", "Don't"), ("Go?", "Go!"), ("1.5", "15")])
+def test_cache_never_mixes_up_different_lines(a, b):
+    c = CachedTranslator(NS(translate=lambda texts, target, context=(): [f"<{t}>" for t in texts]))
+    assert c.translate([a], "vi") + c.translate([b], "vi") == [f"<{a}>", f"<{b}>"]
+
+
+# --- Bị giới hạn lượt gọi ---
+
+class Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def polite(outcomes, clock):
+    """outcomes: lần lượt là bản dịch hoặc lỗi của từng lần gọi thật."""
+    calls = []
+
+    def translate(texts, target, context=()):
+        calls.append(texts)
+        out = outcomes.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return [out]
+
+    return PoliteTranslator(NS(translate=translate), "Google Translate", Backoff(clock)), calls
+
+
+def test_rate_limit_stops_calls_and_waits_longer_each_time():
+    clock = Clock()
+    t, calls = polite([RateLimited("x"), RateLimited("x"), RateLimited("x"), "chào", RateLimited("x")], clock)
+    for wait in (30, 60, 120):
+        with pytest.raises(RateLimited, match="đang chặn"):
+            t.translate(["a"], "vi")
+        sent = len(calls)
+        clock.now += wait - 1
+        with pytest.raises(RateLimited, match="1 giây"):
+            t.translate(["b"], "vi")
+        assert len(calls) == sent  # đang chờ thì không gửi gì
+        clock.now += 1
+    assert t.translate(["c"], "vi") == ["chào"]
+    with pytest.raises(RateLimited, match="30 giây"):  # chạy lại được thì đếm lại từ đầu
+        t.translate(["d"], "vi")
+
+
+def test_rate_limit_respects_server_wait_and_has_a_ceiling():
+    clock = Clock()
+    b = Backoff(clock)
+    b.blocked(300)
+    assert b.remaining() == 300
+    for _ in range(12):
+        clock.now += b.remaining()
+        b.blocked()
+    assert b.remaining() == Backoff.LONGEST_WAIT
+
+
+def test_only_one_probe_after_waiting_and_parallel_blocks_count_once():
+    clock = Clock()
+    b = Backoff(clock)
+    b.blocked()
+    b.blocked()  # câu gửi cùng lúc cũng bị chặn
+    assert b.remaining() == 30
+    clock.now += 30
+    assert b.enter() == 0 and b.enter() > 0
+    b.finished_otherwise()  # lần thử hỏng vì mất mạng: cho thử lại
+    assert b.enter() == 0
+
+
+def test_other_errors_do_not_start_a_wait():
+    t, calls = polite([TranslateError("mất mạng"), "chào"], Clock())
+    with pytest.raises(TranslateError, match="mất mạng"):
+        t.translate(["a"], "vi")
+    assert t.translate(["a"], "vi") == ["chào"]
+
+
+def test_google_429_reports_retry_after():
+    s = NS(post=lambda *a, **k: NS(status_code=429, headers={"Retry-After": "77"}))
+    with pytest.raises(RateLimited) as e:
+        GoogleTranslator(s).translate(["a"], "vi")
+    assert e.value.retry_after == 77
+
+
+# --- DeepL ---
+
+LANGS = [{"lang": c, "usable_as_target": t} for c, t in
+         (("vi", True), ("en", False), ("en-US", True), ("zh-Hans", True), ("ja", True), ("xx", False))]
+
+
+class DeepLServer:
+    """Máy chủ DeepL giả: chỉ nhận khoá ở một địa chỉ, có thể trả lỗi khi dịch."""
+
+    def __init__(self, host, status=200, headers=None):
+        self.host, self.status, self.headers, self.calls = host, status, headers or {}, []
+
+    def request(self, method, url, headers, timeout, json=None, params=None):
+        self.calls.append((method, url, headers, json or params))
+        if not url.startswith(self.host + "/"):
+            return NS(status_code=403, headers={})
+        if url.endswith("/v3/languages"):
+            return NS(status_code=200, headers={}, json=lambda: LANGS)
+        body = {"translations": [{"text": f"<{t}>"} for t in json["text"]]}
+        return NS(status_code=self.status, headers=self.headers, json=lambda: body)
+
+
+@pytest.mark.parametrize("key,host", [("k:fx", FREE), ("k", MAIN)])
+def test_deepl_request(key, host):
+    s = DeepLServer(host)
+    t = DeepLTranslator(key, s)
+    assert t.translate(["a", "b"], "vi", ("trước",)) == ["<a>", "<b>"]
+    t.translate(["c"], "zh-CN")
+    assert [c[1] for c in s.calls] == [host + p for p in ("/v3/languages", "/v2/translate", "/v2/translate")]
+    assert s.calls[1][3] == {"text": ["a", "b"], "target_lang": "VI", "context": "trước"}
+    assert s.calls[2][3] == {"text": ["c"], "target_lang": "ZH-HANS"}
+    assert s.calls[1][2] == {"Authorization": f"DeepL-Auth-Key {key}"} and key not in s.calls[1][1]
+
+
+def test_deepl_key_that_does_not_follow_the_suffix_rule_still_works():
+    s = DeepLServer(FREE)
+    t = DeepLTranslator("khoa-kieu-moi", s)
+    assert t.translate(["a"], "vi") == ["<a>"]
+    before = len(s.calls)
+    t.translate(["b"], "vi")
+    assert len(s.calls) == before + 1 and s.calls[-1][1].startswith(FREE)
+
+
+@pytest.mark.parametrize("status,words", [(456, "hết số ký tự"), (400, "400"), (503, "503")])
+def test_deepl_errors_are_explained(status, words):
+    with pytest.raises(TranslateError, match=words):
+        DeepLTranslator("k", DeepLServer(MAIN, status)).translate(["a"], "vi")
+
+
+def test_deepl_bad_key_unsupported_language_and_limit():
+    with pytest.raises(TranslateError, match="từ chối khoá"):
+        DeepLTranslator("k", DeepLServer("https://khong-co")).translate(["a"], "vi")
+    with pytest.raises(TranslateError, match="chưa hỗ trợ"):
+        DeepLTranslator("k", DeepLServer(MAIN)).translate(["a"], "ko")
+    with pytest.raises(RateLimited) as e:
+        DeepLTranslator("k", DeepLServer(MAIN, 429, {"Retry-After": "5"})).translate(["a"], "vi")
+    assert e.value.retry_after == 5
+
+
+def test_deepl_network_error_never_carries_the_key():
+    import traceback
+
+    def request(method, url, headers, timeout, **kw):
+        raise requests.ConnectionError(f"lỗi khi gửi {headers}")
+
+    with pytest.raises(TranslateError, match="mạng") as e:
+        DeepLTranslator("bi-mat-123", NS(request=request)).translate(["a"], "vi")
+    shown = "".join(traceback.format_exception(e.value))
+    assert "bi-mat-123" not in str(e.value) and e.value.__cause__ is None and "lỗi khi gửi" not in shown
+
+
+# --- Chọn bộ dịch ---
+
 def test_factory_follows_settings():
-    assert isinstance(make_translator(Settings()).inner, GoogleTranslator)
+    assert isinstance(make_translator(Settings()).inner.inner, GoogleTranslator)
+    with pytest.raises(TranslateError, match="Chưa có khoá DeepL"):
+        make_translator(Settings(engine="deepl"))
+    for engine in ("deepl", "claude"):
+        config.save_api_key(engine, f" khoa-{engine} ")
+    assert config.load_api_key("deepl") == "khoa-deepl" and config.load_api_key("claude") == "khoa-claude"
+    assert isinstance(make_translator(Settings(engine="deepl")).inner.inner, DeepLTranslator)
+    assert set(ENGINES) == set(config.ENGINES)
 
 
 @pytest.mark.network

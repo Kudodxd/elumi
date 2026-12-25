@@ -103,6 +103,11 @@ def normalize(text: str) -> str:
     return "".join(c for c in text if c.isalnum() or c == "?")
 
 
+def cache_key(text: str) -> str:
+    """Khoá bộ nhớ đệm: chỉ gộp khác biệt về dấu cách, không gộp gì đổi nghĩa."""
+    return " ".join(unicodedata.normalize("NFKC", text).split())
+
+
 def similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 

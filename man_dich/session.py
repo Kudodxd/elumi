@@ -10,7 +10,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .capture import CaptureError, PermissionMissing, Rect
 from .textutil import Block, SubtitleTracker, group_blocks, lines_to_text
-from .translate import TranslateError
+from .translators import TranslateError
 
 
 def frame_signature(bgr: np.ndarray) -> np.ndarray:
@@ -32,6 +32,7 @@ class LiveSession(QObject):
 
     changed = Signal()              # phụ đề vừa sang câu mới, bản dịch chưa có
     translated = Signal(str, str)   # câu gốc, bản dịch
+    untranslated = Signal(str, str) # câu gốc, lý do chưa dịch được
     cleared = Signal()              # phụ đề gốc đã biến mất
     failed = Signal(str, bool)      # thông báo, có phải dừng hẳn không
 
@@ -115,16 +116,15 @@ class LiveSession(QObject):
                 seq, text, context = self._queue.popleft()
             try:
                 result = self.translator.translate([text], self.target, context)[0]
+                signal = self.translated
             except TranslateError as e:
-                self._emit(self.failed, str(e), False)
-                continue
+                signal, result = self.untranslated, str(e)
             except Exception as e:
-                self._emit(self.failed, f"Lỗi khi dịch: {e}", False)
-                continue
+                signal, result = self.untranslated, f"Lỗi khi dịch: {e}"
             with self._cond:
                 if seq > self._shown:
                     self._shown = seq
-                    self._emit(self.translated, text, result)
+                    self._emit(signal, text, result)
 
     def _emit(self, signal, *args):
         if not self._stop.is_set():

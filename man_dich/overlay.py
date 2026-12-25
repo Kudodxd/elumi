@@ -201,6 +201,11 @@ class SubtitleOverlay(_Floating):
         if self._source_gone:  # bản dịch đến sau khi phụ đề gốc đã tắt
             self._hide_timer.start(self.reading_time(text))
 
+    def show_untranslated(self, source: str, reason: str):
+        """Chưa dịch được thì vẫn hiện câu gốc đã đọc, kèm lý do."""
+        self.show_translation(source)
+        self.show_note(reason)
+
     def source_cleared(self):
         """Phụ đề gốc đã tắt: giữ bản dịch thêm cho đủ thời gian đọc rồi mới xoá."""
         self._source_gone = True
@@ -209,6 +214,7 @@ class SubtitleOverlay(_Floating):
 
     def _clear(self):
         self.label.setText("")
+        self.note.hide()
         self._relayout()
 
     def show_note(self, message: str):
