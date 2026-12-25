@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout
 
 from . import capture, config
 from .capture import Rect, ScreenCapturer
+from .hotkeys import HotKeys
 from .languages import TARGETS
 from .macos import activate_app, use_accessory_mode
 from .ocr import LIVE_SIDE, SCREEN_SIDE, OcrEngine
@@ -198,6 +199,7 @@ class Controller(QObject):
         self._translator = None
         self.session = self.job = self.overlay = self.frame = self.in_place = None
         self.selectors = []
+        self.hotkeys = None
 
         self.window = ControlWindow(self.settings)
         self.window.start.connect(self.choose_region)
@@ -211,11 +213,11 @@ class Controller(QObject):
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip("Màn Dịch")
         menu = QMenu()
-        self.live_action = menu.addAction("Dịch phụ đề trực tiếp", lambda: self.choose_region(LIVE))
-        self.again_action = menu.addAction("Dịch tiếp vùng phụ đề cũ", self.live_again)
+        self.live_action = menu.addAction("Dịch phụ đề trực tiếp  ⌃⌥R", lambda: self.choose_region(LIVE))
+        self.again_action = menu.addAction("Dịch tiếp vùng phụ đề cũ  ⌃⌥D", self.live_again)
         menu.addAction("Dịch một vùng màn hình", lambda: self.choose_region(REGION))
         self.pause_action = menu.addAction("Tạm dừng", self.toggle_pause)
-        self.stop_action = menu.addAction("Dừng dịch phụ đề", self.stop_live)
+        self.stop_action = menu.addAction("Dừng dịch phụ đề  ⌃⌥D", self.stop_live)
         menu.addSeparator()
         menu.addAction("Mở cửa sổ Màn Dịch", self.show_window)
         quit_action: QAction = menu.addAction("Thoát")
@@ -233,6 +235,14 @@ class Controller(QObject):
             capture.request_permission()  # macOS tự hiện hộp thoại của nó
         threading.Thread(target=self.live_ocr.load, daemon=True).start()
         self._prepare_engine()
+
+    def enable_hotkeys(self):
+        """⌃⌥D bắt đầu hoặc dừng, ⌃⌥P tạm dừng, ⌃⌥R chọn vùng mới."""
+        self.hotkeys = HotKeys({"D": self.toggle_live, "P": self.toggle_pause,
+                                "R": lambda: self.selectors or self.choose_region(LIVE)})
+        if self.hotkeys.failed:
+            names = ", ".join("⌃⌥" + k for k in self.hotkeys.failed)
+            self.window.status.setText(f"Không dùng được phím tắt {names}: app khác đang giữ.")
 
     def _prepare_engine(self):
         """Mở sẵn model ở luồng nền; đổi sang bộ dịch khác thì trả lại bộ nhớ."""
@@ -337,6 +347,14 @@ class Controller(QObject):
         self.window.hide()
         self._region_chosen(LIVE, rect)
 
+    def toggle_live(self):
+        if self.session:
+            self.stop_live()
+        elif self.settings.last_region:
+            self.live_again()
+        elif not self.selectors:
+            self.choose_region(LIVE)
+
     def toggle_pause(self):
         if not self.session:
             return
@@ -392,7 +410,7 @@ class Controller(QObject):
         self.window.set_running(running, paused)
         self.live_action.setEnabled(not running)
         self.again_action.setEnabled(not running and self.settings.last_region is not None)
-        self.pause_action.setText("Tiếp tục dịch" if paused else "Tạm dừng")
+        self.pause_action.setText(("Tiếp tục dịch" if paused else "Tạm dừng") + "  ⌃⌥P")
         self.pause_action.setEnabled(running)
         self.stop_action.setEnabled(running)
 
@@ -431,6 +449,8 @@ class Controller(QObject):
             self.in_place = None
 
     def shutdown(self):
+        if self.hotkeys:
+            self.hotkeys.close()
         self.stop_live()
         self.close_in_place()
         self._close_selectors()

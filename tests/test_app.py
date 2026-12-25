@@ -283,6 +283,19 @@ def test_settings_round_trip_and_key_not_in_file(qapp, make, isolated):
     assert config.load_api_key("claude") == "test-key-not-real" and c.window.key.text() == ""
 
 
+def test_toggle_live_uses_last_region_then_stops(qapp, make, monkeypatch):
+    c = make([subtitle_image([])])
+    asked = []
+    monkeypatch.setattr(c, "choose_region", asked.append)
+    c.toggle_live()
+    assert asked == [LIVE] and c.session is None
+    c.settings.last_region = [100, 200, 300, 60]
+    c.toggle_live()
+    assert c.session is not None and c.session.region.y == 200
+    c.toggle_live()
+    assert c.session is None
+
+
 def test_scan_slows_down_when_nothing_changes():
     s = LiveSession(None, None, None, Rect(0, 0, 1, 1), "vi")
     paces = [s._pace(q) for q in (0, 1.4, 1.5, 9, 10, 600)]

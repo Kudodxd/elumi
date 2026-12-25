@@ -56,6 +56,8 @@ def main() -> int:
         from benchmark.live import install
 
         install(controller)
+    else:
+        controller.enable_hotkeys()
     print(f"Màn Dịch đã mở (pid {os.getpid()}). Quyền Ghi màn hình: "
           f"{'đã cấp' if controller.has_permission() else 'chưa cấp'}.", flush=True)
     return app.exec()
