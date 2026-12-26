@@ -223,12 +223,13 @@ $s.Speak('Good morning everyone. The meeting starts at nine, so please take a se
 $s.Dispose()"""
 
 
-def test_speech_from_the_speakers_is_written_and_translated(qapp, real, tmp_path):
+@pytest.mark.parametrize("model", ["qwen", "whisper"])
+def test_speech_from_the_speakers_is_written_and_translated(qapp, real, tmp_path, model):
     import winsound
 
     wav = tmp_path / "noi.wav"
     subprocess.run(["powershell", "-NoProfile", "-Command", SAY.format(path=wav)], check=True)
-    c = real(speech_language="English")
+    c = real(speech_language="English", speech_model=model)
     c.start_speech()
     said, texts, problems = [], [], []
     ready = []
@@ -241,7 +242,7 @@ def test_speech_from_the_speakers_is_written_and_translated(qapp, real, tmp_path
     done = wait_until(qapp, lambda: any(final and "window" in text for _, text, final in said)
                       and any(final for *_, final in texts), 240)
     print([s for s in said if s[2]], [t for t in texts if t[2]], problems)
-    shoot("giong-noi")
+    shoot("giong-noi-" + model)
     assert done and "meeting" in " ".join(text for _, text, _ in said)
 
 

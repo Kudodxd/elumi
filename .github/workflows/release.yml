@@ -1,0 +1,25 @@
+# Đẩy thẻ v… lên là đóng gói, thử rồi đăng cả hai bản: git tag v1.0 && git push origin v1.0
+name: Phát hành
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+  mac:
+    uses: ./.github/workflows/mac.yml
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: Elumi-*, merge-multiple: true}
+      - run: gh release create "$GITHUB_REF_NAME" Elumi-windows.zip Elumi-mac.zip --title "Elumi ${GITHUB_REF_NAME#v}" --notes-file launcher/RELEASE.md
+        env:
+          GH_TOKEN: ${{ github.token }}

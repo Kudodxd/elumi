@@ -1,0 +1,56 @@
+name: Bản Mac
+on:
+  push:
+    branches: [mac-thu]
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx install -q uv==0.13.0
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: llama
+          key: llama-mac-${{ hashFiles('launcher/mac/llama.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: launcher/mac/llama.sh llama
+      - name: Đóng gói
+        run: launcher/mac/build.sh llama dist
+      # Thử trên một bản giải nén ở thư mục có dấu, như trên máy người dùng
+      - name: Chuẩn bị thử
+        run: |
+          mkdir -p "$RUNNER_TEMP/Thử nghiệm" shots
+          ditto -x -k dist/Elumi-mac.zip "$RUNNER_TEMP/Thử nghiệm"
+          APP="$RUNNER_TEMP/Thử nghiệm/Elumi.app"
+          uv pip install -q --target testlibs --python-version 3.13 pytest pillow
+          {
+            echo "APP=$APP"
+            echo "PY=$APP/Contents/Resources/python/bin/python3"
+            echo "PYTHONPATH=$PWD/testlibs"
+            echo "PYTHONDONTWRITEBYTECODE=1"
+          } >> "$GITHUB_ENV"
+      - name: Mở app
+        run: launcher/mac/try.sh "$APP" shots
+      - name: Bộ thử chung
+        if: "!cancelled()"
+        run: '"$PY" -m pytest -q'
+      - name: Thử với model thật
+        if: "!cancelled()"
+        run: |
+          "$PY" launcher/get_models.py
+          "$PY" -m pytest -v -rs tests/test_local.py
+          "$PY" -m pytest -v -rs -s -m speech_model tests/test_speech.py
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@v4
+        with: {name: shots-mac, path: shots, retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: Elumi-mac, path: dist/Elumi-mac.zip, retention-days: 1, compression-level: 0}

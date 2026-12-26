@@ -2,12 +2,7 @@ name: Bản Windows
 on:
   push:
     branches: [windows]
-  workflow_dispatch:
-    inputs:
-      release:
-        description: "Đăng bản cài lên mục Releases với tên này, ví dụ windows-0.1"
-        type: string
-        default: ""
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -79,17 +74,3 @@ jobs:
         with: {name: shots, path: shots, retention-days: 3}
       - uses: actions/upload-artifact@v4
         with: {name: Elumi-windows, path: Elumi-windows.zip, retention-days: 1, compression-level: 0}
-
-  release:
-    if: inputs.release != ''
-    needs: app
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with: {name: Elumi-windows}
-      - run: gh release create "$TAG" Elumi-windows.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "Giải nén, đọc Huong dan.txt."
-        env:
-          TAG: ${{ inputs.release }}
-          GH_TOKEN: ${{ github.token }}
