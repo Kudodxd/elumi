@@ -67,6 +67,7 @@ class SpeechSession(QObject):
     BACKLOG = 25.0    # giây tiếng chờ chép tối đa, quá thì bỏ câu cũ nhất
     WAITING = 3       # số câu chờ dịch tối đa
     SHORT = 2.0       # câu ngắn hơn thì model dễ nhận nhầm ngôn ngữ
+    LULL = 0.15       # ngừng nói chừng này giây là có thể sắp hết câu
 
     def __init__(self, source, model, translator, target: str, language: str = "", hint: str = "", segmenter=None):
         super().__init__()
@@ -83,6 +84,7 @@ class SpeechSession(QObject):
         self._draft = None                # (số thứ tự, phần đã chắc) của câu đang nói
         self._history: deque[str] = deque(maxlen=3)
         self._votes: deque[str] = deque(maxlen=3)
+        self._spoke = (0, "")             # (số thứ tự, ngôn ngữ) nhận ra ở lần chép gần nhất
         self._open = Heard()              # ý nói dở ở cuối câu trước, ghép vào đầu câu sau
         self._threads = [threading.Thread(target=t, name=n, daemon=True) for t, n in (
             (self._listen, "nghe"), (self._write, "chep-loi"), (self._translate, "dich-loi"))]
@@ -182,6 +184,8 @@ class SpeechSession(QObject):
             if self._live is None or time.monotonic() < rest_until:
                 return False
             n, audio = self._live
+            if self.model.SLOW and self.segmenter.quiet >= self.LULL:
+                return False  # chép dở lúc này thì câu vừa xong phải chờ
             return len(audio) >= (length + self.STEP * RATE if n == number else self.FIRST * RATE)
 
         while True:
@@ -194,7 +198,7 @@ class SpeechSession(QObject):
             started = time.monotonic()
             if job:
                 n, utterance, ended = job
-                heard = self._transcribe(utterance.audio) if utterance else Heard()
+                heard = self._transcribe(n, utterance.audio, True) if utterance else Heard()
                 if self._stop.is_set():
                     return
                 if heard.language and utterance.seconds >= self.SHORT:
@@ -210,7 +214,9 @@ class SpeechSession(QObject):
             if n != number:
                 number, passes, last = n, 0, Heard()
             # Vài lần đầu chép lại từ đầu, vì lúc mới nghe một hai tiếng model hay đoán sai.
-            heard = self._transcribe(audio, last if passes >= 2 else None)
+            heard = self._transcribe(n, audio, False, last if passes >= 2 else None)
+            if self._spoken:
+                continue  # có câu vừa nói xong: bỏ lần chép dở này để làm câu đó ngay
             cost = time.monotonic() - started
             length, passes, rest_until = len(audio), passes + 1, time.monotonic() + cost * self.REST
             if heard.text and not self._stop.is_set():
@@ -244,11 +250,28 @@ class SpeechSession(QObject):
         self._emit(self.heard, number, heard.text, final)
         self._send(number, heard if final else Heard(sure, heard.language), final)
 
-    def _transcribe(self, audio, before=None) -> Heard:
-        language = self.language
-        if not language and len(audio) < self.SHORT * RATE and len(self._votes) >= 2 and len(set(self._votes)) == 1:
-            language = self._votes[0]
-        return self.model.transcribe(audio, language, self.hint, before, self._stop.is_set)
+    def _transcribe(self, number: int, audio, final: bool, before=None) -> Heard:
+        heard = self.model.transcribe(audio, self._language(number, len(audio) / RATE, final), self.hint, before,
+                                      lambda: self._stop.is_set() or not final and bool(self._spoken))
+        if heard.language and len(audio) >= self.SHORT * RATE:
+            self._spoke = (number, heard.language)
+        return heard
+
+    def _language(self, number: int, seconds: float, final: bool) -> str:
+        """Ngôn ngữ báo trước cho model; rỗng là để model tự nhận ra."""
+        if self.language:
+            return self.language
+        usual = self._votes[0] if len(self._votes) >= 2 and len(set(self._votes)) == 1 else ""
+        if seconds < self.SHORT:
+            return usual
+        if self.model.SLOW:
+            # Tự nhận ra thì phải nghe hai lượt: làm lúc câu còn dở, nói xong thì dùng lại.
+            known = self._spoke[1] if self._spoke[0] == number else ""
+            if known and (not usual or known == usual):
+                return known
+            if final and not known:
+                return usual
+        return ""
 
     # Dịch
 

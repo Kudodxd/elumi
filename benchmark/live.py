@@ -6,8 +6,6 @@ lên thì bỏ khung hình đó và ghi lại, không chụp cửa sổ khác.
 import json
 import os
 import resource
-import struct
-import subprocess
 import threading
 import time
 
@@ -20,7 +18,7 @@ from man_dich.config import PROJECT_DIR, Settings
 from man_dich.textutil import lines_to_text
 from man_dich.translators import ENGINES, make_translator
 
-from .common import DATA, HERE, RUNS
+from .common import RUNS
 
 
 def blocker(r: Rect, chrome: int) -> str | None:
@@ -167,6 +165,7 @@ class Bench:
         """Dịch giọng nói như người dùng bấm nút. Tiếng chỉ giữ trong bộ nhớ để chép lại bằng model khác."""
         s, c = self.c.settings, self.c
         s.engine, s.speech_language, s.speech_show, s.names = cmd["engine"], cmd["language"], "both", cmd["names"]
+        s.speech_model = cmd["model"]
         if ENGINES[s.engine].prepare:
             ENGINES[s.engine].prepare()
         self.events, self.spoken, self.loudest, c._translator = [], [], 0.0, None
@@ -204,49 +203,28 @@ class Bench:
                    memory=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
     def do_again(self, cmd):
-        """Chép lại đúng các câu vừa nghe, lúc máy rảnh, bằng Qwen3-ASR hoặc Whisper."""
+        """Chép lại đúng các câu vừa nghe, lúc máy rảnh, bằng model được chọn."""
         me, spoken = self.id, self.spoken
 
         def work():
+            model, results = self.c.speech_models[cmd["model"]], []
             try:
-                if cmd["model"] == "qwen":
-                    results = list(self.qwen(spoken, cmd["language"]))
-                else:
-                    results = list(whisper(spoken, cmd["language"], cmd["model"] == "whisper-gon"))
+                model.load()
+                model.transcribe(spoken[0], cmd["language"])  # lần đầu còn khởi động, không tính giờ
+                for audio in spoken:
+                    t = time.time()
+                    heard = model.transcribe(audio, cmd["language"])
+                    results.append({"text": heard.text, "language": heard.language, "seconds": len(audio) / 16000,
+                                    "cost": time.time() - t})
                 self.id = me
                 self.reply(results=results)
             except Exception as e:
                 self.id = me
                 self.reply(error=repr(e))
+            finally:
+                model.unload()
 
         threading.Thread(target=work, daemon=True).start()
-
-    def qwen(self, spoken, language):
-        model = self.c.speech_model
-        model.load()
-        model.transcribe(spoken[0], language)  # lần đầu còn khởi động, không tính giờ
-        for audio in spoken:
-            t = time.time()
-            heard = model.transcribe(audio, language)
-            yield {"text": heard.text, "seconds": len(audio) / 16000, "cost": time.time() - t}
-        model.unload()
-
-
-def whisper(spoken, language, short):
-    """Whisper chạy ở môi trường Python riêng; tiếng đi qua ống dẫn, không ghi ra file."""
-    python = DATA / "whisper-venv" / "bin" / "python"
-    p = subprocess.Popen([str(python), str(HERE / "whisper.py"), language, "gon" if short else ""],
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    try:
-        for i, audio in enumerate([spoken[0], *spoken]):
-            p.stdin.write(struct.pack("<I", len(audio)) + audio.tobytes())
-            p.stdin.flush()
-            answer = json.loads(p.stdout.readline())
-            if i:
-                yield {**answer, "seconds": len(audio) / 16000}
-    finally:
-        p.stdin.close()
-        p.wait(20)
 
 
 def install(controller):

@@ -12,12 +12,15 @@ from PySide6.QtCore import QRect
 
 from man_dich.app import Controller
 from man_dich.capture import CaptureError, PermissionMissing
+from man_dich.config import SPEECH_MODELS as MODEL_IDS
 from man_dich.config import Settings
 from man_dich.overlay import SpeechOverlay
 from man_dich.speech.asr import FILES, TAG, Heard, SpeechError, SpeechModel, build_prompt, parse, squeeze
 from man_dich.speech.audio import Steady, SystemAudio
+from man_dich.speech.models import SPEECH_MODELS
 from man_dich.speech.segment import FRAME, RATE, Segmenter
 from man_dich.speech.session import SpeechSession, settled, split_open
+from man_dich.speech.whisper import FILE, WhisperModel, clean
 from man_dich.translators import TranslateError
 
 
@@ -124,6 +127,83 @@ def test_full_stop_is_kept_after_a_breath():
     assert split_open("Tôi quên chìa khoá. Tôi nghe rồi.", True) == ("Tôi quên chìa khoá.", "Tôi nghe rồi.")
 
 
+# Whisper, với tiến trình giả trả lời theo kịch bản
+
+FAKE_WHISPER = """import sys, json, time
+def out(**m): print(json.dumps(m), flush=True)
+sys.stderr.write("ghi chu")
+out(ready=True)
+while line := sys.stdin.buffer.readline():
+    m = json.loads(line)
+    if "stop" in m:
+        out(id=m["stop"]); continue
+    n = len(sys.stdin.buffer.read(4 * m["samples"]))
+    if m["hint"] == "cham": continue
+    if m["hint"] == "hong": out(id=m["id"], error="hỏng"); continue
+    if m["hint"] == "chet": sys.exit(1)
+    out(id=m["id"], language=m["language"] or "ja", parts=["nghe", str(n), m["hint"]])
+"""
+
+
+@pytest.fixture
+def whisper():
+    model = WhisperModel([sys.executable, "-c", FAKE_WHISPER])
+    yield model
+    model.unload()
+
+
+def test_whisper_hears_with_a_given_or_a_found_language(whisper):
+    assert whisper.missing() == [] and not whisper.loaded
+    assert whisper.transcribe(seconds(1, 0.5), "Chinese", "白月") == Heard("nghe 63488白月", "Chinese")
+    assert whisper.loaded and whisper.transcribe(seconds(1, 0.5)).language == "Japanese"
+    assert whisper.transcribe(seconds(1, 0.5), "pl") == Heard("nghe 63488", "pl")  # ngoài danh sách thì giữ mã
+    process = whisper._process
+    whisper.unload()
+    assert process.poll() is not None and not whisper.loaded
+
+
+def test_whisper_drops_a_draft_at_once_and_keeps_answers_in_step(whisper):
+    begun = time.monotonic()
+    assert whisper.transcribe(seconds(1, 0.5), hint="cham", stop=lambda: time.monotonic() > begun + 0.1) == Heard()
+    assert time.monotonic() - begun < 5
+    assert whisper.transcribe(seconds(2, 0.5), hint="sau") == Heard("nghe 126976 sau", "Japanese")
+
+
+@pytest.mark.parametrize("hint, why", [("hong", "hỏng"), ("chet", "dừng bất ngờ"), ("cham", "không trả lời")])
+def test_whisper_problems_are_explained_and_it_can_start_again(whisper, monkeypatch, hint, why):
+    monkeypatch.setattr(WhisperModel, "TIMEOUT", 0.5)
+    whisper.load()
+    with pytest.raises(SpeechError, match=why):
+        whisper.transcribe(seconds(1, 0.5), hint=hint)
+    assert not whisper.loaded
+    monkeypatch.undo()
+    assert whisper.transcribe(seconds(1, 0.5)).text
+
+
+def test_whisper_missing_file_is_explained():
+    model = WhisperModel()
+    assert model.missing() == [FILE]
+    with pytest.raises(SpeechError, match="ggerganov"):
+        model.load()
+
+
+def test_whisper_notes_and_echoes_are_not_speech():
+    assert clean(["你好，", "我来了。"], "zh") == "你好，我来了。"
+    assert clean(["Hello.", "I'm here."], "en") == "Hello. I'm here."
+    assert clean([" [Music]"], "en") == clean(["（音楽）"], "ja") == clean(["♪♪"], "ko") == clean([], "en") == ""
+    assert clean(["♪ Yesterday ♪"], "en") == "Yesterday" and clean(["(笑) そうですね"], "ja") == "(笑) そうですね"
+    assert clean(["请使用简体中文。"], "zh") == "" and clean(["中文。"], "zh") == "中文。"
+    assert clean(["好" * 50], "zh") == "好"
+    assert clean(["请不吝点赞 订阅 转发 打赏支持明镜与点点栏目"], "zh") == clean(["Thanks for watching!"], "en") == ""
+    assert clean(["ご視聴ありがとうございました。"], "ja") == "" and clean(["Thank you."], "en") == "Thank you."
+
+
+def test_every_speech_model_can_be_chosen():
+    assert tuple(SPEECH_MODELS) == MODEL_IDS
+    assert all(hasattr(m, name) for _, m in SPEECH_MODELS.values()
+               for name in ("SLOW", "missing", "load", "unload", "transcribe"))
+
+
 # Nghe tiếng của máy
 
 def program(code: str) -> SystemAudio:
@@ -187,6 +267,8 @@ class FakeAudio:
 
 class FakeModel:
     """Chép ra 'câu N giây,' theo độ dài; ghi lại các lần gọi."""
+
+    SLOW = False
 
     def __init__(self, language="Chinese"):
         self.calls, self.language, self.unloaded, self.gone = [], language, False, []
@@ -348,6 +430,54 @@ def test_language_of_very_short_replies_follows_the_conversation(qapp, listen):
     assert model.calls[-1][:2] == (1.0, "Chinese") and model.calls[0][1] == ""
 
 
+def test_slow_model_finds_the_language_while_the_sentence_is_still_going_on(qapp, listen):
+    model = FakeModel("Japanese")
+    model.SLOW = True
+    s = listen(FakeAudio((5, 0.9), (1, 0), gap=0.02), model)
+    assert wait_until(qapp, lambda: finals(s.heard_log), 8)
+    given = [(c[0] >= 2, c[1]) for c in model.calls]
+    assert given[-1] == (True, "Japanese")                       # câu nói xong: không phải nghe hai lượt
+    assert given.count((True, "")) == 1 and given[0] == (False, "")  # đủ dài thì tự nhận ra một lần
+
+
+def test_slow_model_checks_again_when_the_language_seems_to_change(listen):
+    s = listen(FakeAudio(), FakeModel())
+    s.model.SLOW = True
+    assert s._language(1, 3, True) == s._language(1, 3, False) == s._language(1, 1, True) == ""
+    s._votes.extend(["Chinese"] * 2)
+    assert s._language(1, 3, True) == s._language(1, 1, False) == "Chinese" and s._language(1, 3, False) == ""
+    s._spoke = (1, "English")
+    assert s._language(1, 3, True) == "" and s._language(2, 3, True) == "Chinese"
+    s.language = "Korean"
+    assert s._language(1, 3, True) == "Korean"
+
+
+def test_slow_model_does_not_start_a_draft_when_the_speaker_falls_silent(qapp, listen, monkeypatch):
+    monkeypatch.setattr(SpeechSession, "FIRST", 0.5)
+    monkeypatch.setattr(Segmenter, "PAUSE", 30.0)
+    model = FakeModel()
+    model.SLOW = True
+    s = listen(FakeAudio((0.4, 0.9), (2, 0), gap=0.02), model)
+    assert wait_until(qapp, lambda: s.segmenter and s.segmenter.quiet > 1.5, 5)
+    assert model.calls == []
+
+
+def test_draft_gives_way_to_a_finished_sentence(qapp, listen):
+    class Slow(FakeModel):
+        def transcribe(self, audio, language="", hint="", before=None, stop=lambda: False):
+            draft = not self.calls
+            self.calls.append(len(audio))
+            end = time.monotonic() + 5
+            while draft and not stop() and time.monotonic() < end:
+                time.sleep(0.01)
+            return Heard("dở" if draft else "xong", "Chinese")
+
+    begun = time.monotonic()
+    s = listen(FakeAudio((1.5, 0.9), (1, 0), gap=0.02), Slow())
+    assert wait_until(qapp, lambda: finals(s.heard_log) == [(1, "xong")], 4)
+    assert time.monotonic() - begun < 4 and [x[1] for x in s.heard_log] == ["xong"]
+
+
 def test_translation_error_keeps_the_original(qapp, listen):
     class Failing:
         def translate(self, *a):
@@ -405,9 +535,9 @@ def test_overlay_clears_after_silence_and_drops_noise(qapp, monkeypatch):
 def control(qapp):
     made = []
 
-    def build(audio=None, granted=True, model=None, **settings):
+    def build(audio=None, granted=True, model=None, whisper=None, **settings):
         c = Controller(Settings(**settings), None, lambda: granted, lambda s: c.tr,
-                       model or FakeModel(), lambda: audio or FakeAudio((2, 0.9), (1, 0)))
+                       {"qwen": model or FakeModel(), "whisper": whisper or FakeModel("Japanese")}, lambda: audio or FakeAudio((2, 0.9), (1, 0)))
         c.tr = FakeTranslator()
         made.append(c)
         return c
@@ -455,6 +585,21 @@ def test_changing_speech_language_restarts_listening(qapp, control):
     assert c.session.target == "en"
 
 
+def test_speech_model_can_be_changed_while_listening(qapp, control):
+    c = control()
+    qwen, other = c.speech_models.values()
+    c.start_speech()
+    first = c.session
+    assert first.model is qwen
+    c.window.speech_model.setCurrentIndex(c.window.speech_model.findData("whisper"))
+    assert c.session is not first and c.session.model is other and c.settings.speech_model == "whisper"
+    assert wait_until(qapp, lambda: qwen.unloaded and c.overlay.label.text().startswith("[vi]"), 5)
+    c.stop_live()
+    other.gone = [FILE]
+    c.start_speech()
+    assert c.session is None and FILE in c.window.status.text()
+
+
 def test_speech_needs_permission_and_model(qapp, control):
     c = control(granted=False)
     c.start_speech()
@@ -466,35 +611,58 @@ def test_speech_needs_permission_and_model(qapp, control):
     assert c.session is None and "x.gguf" in c.window.status.text()
 
 
-@pytest.mark.parametrize("bad", [{"speech_language": 3}, {"speech_language": "<|x|>"}, {"speech_show": "?"}])
+@pytest.mark.parametrize("bad", [{"speech_language": 3}, {"speech_language": "<|x|>"}, {"speech_show": "?"},
+                                 {"speech_model": "?"}])
 def test_broken_speech_settings_fall_back(bad):
     assert Settings(**bad) == Settings()
 
 
 # Chỉ trên máy Mac có model thật: pytest -m speech_model
 
-@pytest.mark.speech_model
-@pytest.mark.parametrize("voice, said, language, wanted", [
-    ("Samantha", "I came here today to say goodbye.", "English", "goodbye"),
-    ("Tingting", "今天我是来和你辞职的。", "Chinese", "辞职"),
-    ("Kyoko", "明日の朝、一緒に散歩に行きませんか。", "Japanese", "散歩"),
-])
-def test_real_model_hears_a_synthetic_voice(tmp_path, monkeypatch, voice, said, language, wanted):
+@pytest.fixture
+def spoken(tmp_path, monkeypatch):
     from man_dich.config import PROJECT_DIR
 
     if not shutil.which("say"):
         pytest.skip("chỉ có trên macOS")
     monkeypatch.setenv("MANDICH_MODELS", str(PROJECT_DIR / "models"))
-    path = tmp_path / "x.wav"
-    subprocess.run(["say", "-v", voice, "-o", str(path), "--data-format=LEF32@16000", said], check=True)
-    data = path.read_bytes()
-    audio = np.frombuffer(data[data.index(b"data") + 8:], np.float32)
-    model = SpeechModel()
+
+    def say(voice, said):
+        path = tmp_path / "x.wav"
+        subprocess.run(["say", "-v", voice, "-o", str(path), "--data-format=LEF32@16000", said], check=True)
+        data = path.read_bytes()
+        return np.frombuffer(data[data.index(b"data") + 8:], np.float32)
+
+    return say
+
+
+VOICES = [("Samantha", "I came here today to say goodbye.", "English", "goodbye"),
+          ("Tingting", "今天我是来和你辞职的。", "Chinese", "辞职"),
+          ("Kyoko", "明日の朝、一緒に散歩に行きませんか。", "Japanese", "散歩")]
+
+
+@pytest.mark.speech_model
+@pytest.mark.parametrize("voice, said, language, wanted", VOICES)
+def test_real_model_hears_a_synthetic_voice(spoken, voice, said, language, wanted):
+    audio, model = spoken(voice, said), SpeechModel()
     try:
         first = model.transcribe(audio[:len(audio) // 2])
         heard = model.transcribe(audio, before=first)
         fresh = model.transcribe(audio)
         assert heard.language == fresh.language == language and wanted in fresh.text
         assert model.transcribe(np.zeros(RATE, np.float32)).text == ""
+    finally:
+        model.unload()
+
+
+@pytest.mark.speech_model
+def test_real_whisper_hears_synthetic_voices(spoken):
+    model = WhisperModel()
+    try:
+        for voice, said, language, wanted in VOICES:
+            audio = spoken(voice, said)
+            found, given = model.transcribe(audio), model.transcribe(audio, language)
+            assert found.language == given.language == language and wanted in found.text and wanted in given.text
+            assert model.transcribe(audio, stop=lambda: True) == Heard()  # bỏ dở rồi vẫn chép tiếp được câu sau
     finally:
         model.unload()
