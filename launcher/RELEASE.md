@@ -13,7 +13,7 @@ Cài đặt và model nằm ở `~/Library/Application Support/Elumi`. Cài bả
 
 ## Windows (`Elumi-windows.zip`)
 
-Cần Windows 10 (bản 2004) hoặc Windows 11, 64 bit. Nên có card đồ hoạ rời và driver mới.
+Cần Windows 10 (bản 2004) hoặc Windows 11, 64 bit, CPU có AVX2 (Intel Core từ 2013 hoặc AMD Ryzen). Nên có card đồ hoạ rời và driver mới.
 
 1. Giải nén cả thư mục vào ổ còn trống khoảng 6 GB, ví dụ `D:\Elumi`. Đừng đặt trong Program Files.
 2. Mở **Elumi.exe**. Nếu Windows báo "đã bảo vệ máy tính của bạn", bấm Thông tin thêm → **Vẫn chạy** (Run anyway).

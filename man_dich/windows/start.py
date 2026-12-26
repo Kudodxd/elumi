@@ -9,6 +9,7 @@ from .. import config
 from . import words
 
 VULKAN = config.PROJECT_DIR / "vulkan"  # bản dự phòng cho máy chưa có Vulkan trong driver
+_AVX2 = 40  # PF_AVX2_INSTRUCTIONS_AVAILABLE
 _CLIENT_ID = "Elumi.Elumi"  # để thanh tác vụ hiện biểu tượng của app thay vì của Python
 
 
@@ -17,6 +18,9 @@ def prepare():
         home = Path(os.environ.get("MANDICH_HOME", config.PROJECT_DIR))
         sys.stdout = sys.stderr = open(home / "elumi.log", "w", encoding="utf-8", buffering=1)
     faulthandler.enable()
+    if not ctypes.WinDLL("kernel32").IsProcessorFeaturePresent(_AVX2):
+        tell("Elumi cần CPU có AVX2: Intel Core từ năm 2013, hoặc AMD Ryzen.")
+        sys.exit(1)
     ctypes.WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(_CLIENT_ID))
     # Qt mang theo một bản thư viện C++ cũ hơn bản onnxruntime cần. Nạp sẵn bản mới thì cả hai dùng chung.
     if (runtime := Path(sys.base_prefix) / "msvcp140.dll").exists():

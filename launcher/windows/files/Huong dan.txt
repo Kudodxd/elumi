@@ -1,6 +1,7 @@
 ELUMI CHO WINDOWS
 
-Cần Windows 10 (bản 2004) hoặc Windows 11, 64 bit. Nên có card đồ hoạ rời và driver mới.
+Cần Windows 10 (bản 2004) hoặc Windows 11, 64 bit, CPU có AVX2 (Intel Core từ 2013 hoặc
+AMD Ryzen). Nên có card đồ hoạ rời và driver mới.
 
 CÀI
 

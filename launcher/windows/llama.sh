@@ -54,11 +54,14 @@ set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 C
 printf 'set(CMAKE_C_COMPILER gcc)\nset(CMAKE_CXX_COMPILER g++)\nset(CMAKE_BUILD_TYPE Release)\n' > host.cmake
 
-FLAGS="-D_WIN32_WINNT=0x0A00 -include $WORK/compat.h"
-# GGML_NATIVE tắt: chạy được trên mọi CPU có AVX2, không chỉ CPU của máy dựng.
+# Windows chỉ giữ ngăn xếp thẳng hàng 16 byte, nên không cho gcc dùng lệnh AVX đòi 32 byte (gcc bug 54412).
+FLAGS="-D_WIN32_WINNT=0x0A00 -include $WORK/compat.h -Wa,-muse-unaligned-vector-move"
+# GGML_NATIVE tắt: không dựa vào CPU của máy dựng. Dịch chéo thì ggml tắt luôn cả AVX2, nên phải tự bật lại;
+# start.py báo cho người dùng khi CPU không có AVX2.
 cmake -S src -B build -G Ninja -Wno-dev -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$WORK/windows.cmake" \
   -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" -DSKBUILD_PLATLIB_DIR="$WORK/unused" \
-  -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DGGML_VULKAN_SHADERS_GEN_TOOLCHAIN="$WORK/host.cmake" \
+  -DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
+  -DGGML_OPENMP=OFF -DGGML_VULKAN=ON -DGGML_VULKAN_SHADERS_GEN_TOOLCHAIN="$WORK/host.cmake" \
   -DVulkan_INCLUDE_DIR="$WORK/sdk/Library/include" -DVulkan_LIBRARY="$WORK/sdk/Library/lib/vulkan-1.lib" \
   -DVulkan_GLSLC_EXECUTABLE="$WORK/glslc" -DSPIRV-Headers_DIR="$WORK/sdk/Library/share/cmake/SPIRV-Headers" \
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_OPENSSL=OFF
