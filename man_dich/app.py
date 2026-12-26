@@ -2,8 +2,8 @@
 import threading
 from collections import deque
 
-from PySide6.QtCore import QObject, QRect, Qt, QUrl, Signal
-from PySide6.QtGui import QAction, QColor, QCursor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QObject, QRect, QUrl, Signal
+from PySide6.QtGui import QAction, QCursor, QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
 
@@ -31,20 +31,9 @@ HINTS = {
 }
 
 
-def app_icon() -> QIcon:
-    pix = QPixmap(64, 64)
-    pix.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    font = QFont()
-    font.setPixelSize(50)
-    font.setBold(True)
-    p.setFont(font)
-    p.setPen(QColor("black"))
-    p.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, "译")
-    p.end()
-    icon = QIcon(pix)
-    icon.setIsMask(True)  # macOS tự đổi màu theo thanh menu sáng hoặc tối
+def tray_icon() -> QIcon:
+    icon = QIcon(str(config.PROJECT_DIR / "man_dich" / "logo.svg"))
+    icon.setIsMask(True)  # macOS chỉ lấy hình, tự đổi màu theo thanh menu sáng hoặc tối
     return icon
 
 
@@ -278,7 +267,7 @@ class Controller(QObject):
         self.answered.connect(self._answered)
         self._prepared = None
 
-        self.tray = QSystemTrayIcon(app_icon(), self)
+        self.tray = QSystemTrayIcon(tray_icon(), self)
         self.tray.setToolTip("Màn Dịch")
         menu = QMenu()
         self.live_action = menu.addAction("Dịch phụ đề trực tiếp  ⌃⌥R", lambda: self.choose_region(LIVE))
@@ -773,6 +762,7 @@ class Controller(QObject):
 def create_app(argv) -> QApplication:
     app = QApplication(argv)
     app.setApplicationName("Màn Dịch")
+    app.setWindowIcon(QIcon(str(config.PROJECT_DIR / "launcher" / "AppIcon.icns")))
     app.setQuitOnLastWindowClosed(False)
     use_accessory_mode()
     return app
