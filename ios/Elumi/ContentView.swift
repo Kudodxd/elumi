@@ -6,6 +6,9 @@ struct ContentView: View {
     @Bindable var model: AppModel
     @State private var picking = false
     @State private var showJournal = false
+    @State private var showPast = false
+    @State private var showNames = false
+    @State private var picked: Picked?
     @State private var pack: TranslationSession.Configuration?
     @State private var packs: [String: LanguageAvailability.Status] = [:]
     @State private var covering = true
@@ -35,6 +38,9 @@ struct ContentView: View {
             AreaPicker(picture: model.picture(covering: covering), area: $model.area)
         }
         .sheet(isPresented: $showJournal) { journal }
+        .sheet(isPresented: $showPast) { PastView(model: model) }
+        .sheet(isPresented: $showNames) { names }
+        .sheet(item: $picked) { WordCard(word: $0.word, sentence: $0.sentence, model: model) }
         .translationTask(pack) { session in
             do { try await session.prepareTranslation() } catch { model.journal.add("LỖI tải gói dịch: \(error)") }
             await checkPacks()
@@ -50,8 +56,13 @@ struct ContentView: View {
             VStack(spacing: 18) {
                 ForEach(model.captions) { caption in
                     VStack(spacing: 4) {
-                        Text(caption.original).font(.system(size: model.fontSize * 0.6)).foregroundStyle(.yellow.opacity(0.85))
-                        Text(caption.translated).font(.system(size: model.fontSize, weight: .semibold)).foregroundStyle(.white)
+                        if model.mode == .read || model.show != .translation {
+                            TappableWords(text: caption.original) { picked = Picked(word: $0, sentence: caption.original) }
+                                .font(.system(size: model.fontSize * 0.6))
+                        }
+                        if model.mode == .read || model.show != .original {
+                            Text(caption.translated).font(.system(size: model.fontSize, weight: .semibold)).foregroundStyle(.white)
+                        }
                     }
                 }
             }
@@ -74,10 +85,15 @@ struct ContentView: View {
                     ForEach(Listener.languages, id: \.0) { Text("Tiếng \($0.1)").tag($0.0) }
                 }
                 .pickerStyle(.segmented).disabled(model.running)
+                Picker("Hiện", selection: $model.show) {
+                    Text("Cả hai").tag(AppModel.Show.both)
+                    Text("Chỉ bản dịch").tag(AppModel.Show.translation)
+                    Text("Chỉ lời gốc").tag(AppModel.Show.original)
+                }
+                .pickerStyle(.segmented)
             }
             Picker("Dịch bằng", selection: $model.engine) {
-                Text("Apple").tag(AppModel.Translator.apple)
-                Text("Hy-MT3 (4 bit)").tag(AppModel.Translator.local)
+                ForEach(Translator.allCases, id: \.self) { Text($0.name) }
             }
             .pickerStyle(.segmented)
             if model.engine == .local && !FileManager.default.fileExists(atPath: LocalTranslator.file.path) {
@@ -90,9 +106,14 @@ struct ContentView: View {
             }
             HStack(spacing: 12) {
                 Button(model.running ? "Dừng" : "Bắt đầu") { model.running ? model.stop() : model.start() }.fontWeight(.bold)
+                if model.running { Button(model.paused ? "Tiếp tục" : "Tạm dừng") { model.pause(!model.paused) } }
                 if model.mode == .read { Button("Chọn vùng") { picking = true }.disabled(!model.running) }
                 Button("Cửa sổ nổi") { model.pip.toggle() }
-                Button("Số đo") { showJournal = true }
+                Button("Câu đã qua") { showPast = true }
+                Menu("Thêm") {
+                    Button("Bảng tên") { showNames = true }
+                    Button("Số đo") { showJournal = true }
+                }
             }
             .buttonStyle(.bordered)
         }
@@ -118,6 +139,16 @@ struct ContentView: View {
         for (code, _) in sources { packs[code] = await AppleTranslator.status(code) }
     }
 
+    private var names: some View {
+        NavigationStack {
+            TextEditor(text: $model.names).autocorrectionDisabled().textInputAutocapitalization(.never).padding()
+                .navigationTitle("Bảng tên")
+                .safeAreaInset(edge: .bottom) {
+                    Text("Mỗi dòng một tên, ví dụ: 白月 = Bạch Nguyệt. Chỉ Hy-MT3 dùng bảng này.").font(.footnote).padding()
+                }
+        }
+    }
+
     private var journal: some View {
         NavigationStack {
             ScrollView {
@@ -131,6 +162,39 @@ struct ContentView: View {
                 Button("Đo thử") { Task { await SelfTest(model: model).run() } }
             }
         }
+    }
+}
+
+/// Từ vừa bấm và câu chứa nó.
+struct Picked: Identifiable {
+    let word: Word, sentence: String
+    var id: Int { word.id }
+}
+
+/// Các câu đã qua, câu mới nhất ở dưới. Chỉ nằm trong bộ nhớ, tắt app là mất.
+struct PastView: View {
+    let model: AppModel
+    @State private var picked: Picked?
+
+    var body: some View {
+        NavigationStack {
+            List(model.past) { sentence in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(sentence.time, style: .time).font(.caption).foregroundStyle(.secondary)
+                    TappableWords(text: sentence.original) { picked = Picked(word: $0, sentence: sentence.original) }
+                    if sentence.translated.isEmpty {
+                        Button("Dịch câu này") { model.retry(sentence) }.buttonStyle(.bordered).font(.footnote)
+                    } else {
+                        Text(sentence.translated).textSelection(.enabled)
+                    }
+                }
+            }
+            .defaultScrollAnchor(.bottom)
+            .overlay { if model.past.isEmpty { Text("Chưa có câu nào.") } }
+            .navigationTitle("Các câu đã qua")
+        }
+        .preferredColorScheme(.dark)
+        .sheet(item: $picked) { WordCard(word: $0.word, sentence: $0.sentence, model: model) }
     }
 }
 

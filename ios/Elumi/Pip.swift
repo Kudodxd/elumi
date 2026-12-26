@@ -11,6 +11,8 @@ let ownColor = UIColor(red: CGFloat(Ocr.ownBackground.red) / 255, green: CGFloat
 final class Pip: NSObject, AVPictureInPictureControllerDelegate, @preconcurrency AVPictureInPictureSampleBufferPlaybackDelegate {
     static let size = CGSize(width: 1280, height: 256)
     let layer = AVSampleBufferDisplayLayer()
+    var onPause: (Bool) -> Void = { _ in }  // nút tạm dừng trên cửa sổ nổi
+    private var paused = false
     private var controller: AVPictureInPictureController?
     private let note: (String) -> Void
 
@@ -98,12 +100,17 @@ final class Pip: NSObject, AVPictureInPictureControllerDelegate, @preconcurrency
         note("LỖI cửa sổ nổi: \(error.localizedDescription)")
     }
 
-    // Phụ đề chạy trực tiếp, không tua, không tạm dừng.
-    func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {}
+    func paused(_ on: Bool) {
+        paused = on
+        controller?.invalidatePlaybackState()
+    }
+
+    // Phụ đề chạy trực tiếp, không tua.
+    func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) { onPause(!playing) }
     func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
         CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
     }
-    func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { false }
+    func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { paused }
     func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {}
     func pictureInPictureController(_ controller: AVPictureInPictureController, skipByInterval interval: CMTime, completion: @escaping () -> Void) { completion() }
 }

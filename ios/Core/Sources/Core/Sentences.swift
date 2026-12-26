@@ -94,3 +94,45 @@ public struct Sentences {
         return width(now[..<sure]) >= tooLong ? lastStop(now, sure) : 0
     }
 }
+
+/// Bản dịch dài dần của một câu đang nói. Ý nào lời gốc đã chắc thì hiện ngay cả bản dịch; phần sau đó chỉ hiện
+/// chỗ mà hai lần dịch liền nhau đều giống nhau. Phần đã hiện thì lần sau viết tiếp chứ không viết lại.
+public struct Growing {
+    public let number: Int
+    public private(set) var source = "", result = "", shown = ""  // lần dịch gần nhất, và phần đang hiện
+    private var steps: [(said: String, shown: String)] = [("", "")]
+    private var settled = ""  // phần lời gốc đã chắc được dịch riêng gần nhất
+
+    public init(number: Int = 0) { self.number = number }
+
+    /// Ghi lại một lần dịch; trả về có thêm chữ để hiện hay không. settled: lời gốc đã chắc, hiện hết.
+    public mutating func add(_ source: String, _ result: String, settled: Bool = false) -> Bool {
+        if settled { (self.settled, self.source, self.result) = (source, source, result) }
+        let (old, new) = (Array(self.result), Array(result))
+        var same = commonPrefix(old, new)
+        func splits(_ t: [Character]) -> Bool { same < t.count && isWord(t[same - 1]) && isWord(t[same]) }
+        while same > 0 && (splits(old) || splits(new)) { same -= 1 }  // đừng cắt giữa một từ
+        let sure = String(withoutStops(Array(new[..<same])))
+        let longer = sure.count > shown.count
+        if longer {
+            shown = sure
+            let (a, b) = (Array(self.source), Array(source))
+            steps.append((String(a[..<commonPrefix(a, b)]), sure))
+        }
+        (self.source, self.result) = (source, result)
+        return longer
+    }
+
+    /// Phần đã hiện còn dùng được cho câu này. Lời chép đổi ở giữa thì chỉ giữ tới chỗ đó.
+    public func begin(_ source: String) -> String {
+        let text = normalize(source)
+        return steps.last { text.hasPrefix(normalize($0.said)) }!.shown
+    }
+
+    /// Phần đầu đã chắc của câu này có cần dịch riêng để hiện ngay không.
+    public func behind(_ settled: String, _ source: String) -> Bool {
+        !settled.isEmpty && settled != self.settled && begin(settled) == begin(source)
+    }
+
+    private func isWord(_ c: Character) -> Bool { c.unicodeScalars.first.map(isAlnum) ?? false }
+}

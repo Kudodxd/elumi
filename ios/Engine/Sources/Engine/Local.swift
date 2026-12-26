@@ -6,9 +6,22 @@ public struct ModelError: Error, CustomStringConvertible {
     public let description: String
 }
 
-public func buildPrompt(_ text: String, context: [String]) -> String {
-    if context.isEmpty { return "将以下文本翻译为越南语，注意只需要输出翻译后的结果，不要额外解释：\n\n\(text)" }
-    return "【背景信息】\n" + context.joined(separator: "\n") + "\n\n请结合背景信息将以下文本翻译为越南语。\n\n【待翻译文本】\n\(text)"
+/// Mỗi dòng một tên: “白月 = Bạch Nguyệt”. Dòng sai mẫu được bỏ qua.
+public func parseNames(_ text: String) -> [(String, String)] {
+    text.split(separator: "\n").compactMap { line in
+        let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        return parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty ? (parts[0], parts[1]) : nil
+    }
+}
+
+func buildPrompt(_ text: String, names: [(String, String)]) -> String {
+    let used = names.filter { text.range(of: $0.0, options: .caseInsensitive) != nil }.map { "\($0.0) 翻译成 \($0.1)" }
+    return (used.isEmpty ? "" : "参考下面的翻译：\n" + used.joined(separator: "\n") + "\n\n")
+        + "将以下文本翻译为越南语，注意只需要输出翻译后的结果，不要额外解释：\n\n\(text)"
+}
+
+func buildWordPrompt(_ word: String, in sentence: String) -> String {
+    "参考句子：\(sentence)\n\n将上面句子中的词语“\(word)”翻译为越南语，注意只需要输出这个词的翻译，不要额外解释："
 }
 
 /// Không an toàn khi gọi từ nhiều luồng cùng lúc.
@@ -55,18 +68,23 @@ public final class LocalModel {
         llama_model_free(model)
     }
 
-    public func translate(_ text: String, context: [String]) throws -> String {
+    /// Bản dịch bắt đầu bằng begin, tức phần đã hiện của câu đang nói. nil nếu bị stop() ngắt giữa chừng.
+    /// Không gửi kèm các câu trước như bản Mac: iPad Air 4 chỉ đọc được khoảng 28 từ/giây, nên ba câu kèm theo
+    /// làm chậm thêm hơn một giây.
+    public func translate(_ text: String, names: [(String, String)] = [], begin: String = "", stop: () -> Bool = { false }) throws -> String? {
         guard text.contains(where: \.isLetter) else { return text }  // chỉ có số và dấu: giữ nguyên
-        var result = try ask(buildPrompt(text, context: context))
-        if !context.isEmpty && (result.isEmpty || result.count > 40 + 7 * text.count) {
-            result = try ask(buildPrompt(text, context: []))  // model dịch lẫn cả các câu trước
-        }
+        guard let result = try ask(buildPrompt(text, names: names), begin: begin, stop: stop) else { return nil }
         if result.isEmpty { throw ModelError(description: "Model trên máy không trả về bản dịch.") }
         return result
     }
 
-    func tokens(_ prompt: String) -> [llama_token] {
-        let text = "<｜hy_begin▁of▁sentence｜><｜hy_User｜>\(prompt)<｜hy_Assistant｜>"
+    /// Nghĩa của từ trong câu, rồi nghĩa khi đứng riêng nếu khác. Model nhỏ hay sai khi chỉ hỏi một cách.
+    public func define(_ word: String, in sentence: String) throws -> [String] {
+        let here = try ask(buildWordPrompt(word, in: sentence))!, alone = try translate(word)!
+        return here.isEmpty || here.lowercased() == alone.lowercased() ? [alone] : [here, alone]
+    }
+
+    private func tokens(_ text: String) -> [llama_token] {
         var out = [llama_token](repeating: 0, count: text.utf8.count + 8)
         let n = llama_tokenize(llama_model_get_vocab(model), text, Int32(text.utf8.count), &out, Int32(out.count), false, true)
         return Array(out.prefix(Int(max(0, n))))
@@ -83,8 +101,9 @@ public final class LocalModel {
         guard llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) == 0 else { throw ModelError(description: "Model dịch bị ngắt.") }
     }
 
-    private func ask(_ prompt: String) throws -> String {
-        let vocab = llama_model_get_vocab(model), input = tokens(prompt)
+    private func ask(_ prompt: String, begin: String = "", stop: () -> Bool = { false }) throws -> String? {
+        let vocab = llama_model_get_vocab(model)
+        let input = tokens("<｜hy_begin▁of▁sentence｜><｜hy_User｜>\(prompt)<｜hy_Assistant｜>") + tokens(begin)
         guard input.count < size - 64 else { throw ModelError(description: "Câu quá dài.") }
         // Luôn lấy từ có điểm cao nhất: cùng một câu luôn ra cùng một bản dịch.
         let sampler = llama_sampler_chain_init(llama_sampler_chain_default_params())!
@@ -105,8 +124,9 @@ public final class LocalModel {
         kept = input
         llama_synchronize(context)
         let read = clock.now
-        var bytes: [CChar] = [], piece = [CChar](repeating: 0, count: 256), count = 0
+        var bytes = begin.utf8.map { CChar(bitPattern: $0) }, piece = [CChar](repeating: 0, count: 256), count = 0
         while input.count + count < size {
+            if stop() { return nil }
             let token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { break }
             let length = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false)

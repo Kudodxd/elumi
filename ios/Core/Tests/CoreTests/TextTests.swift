@@ -55,6 +55,19 @@ private func boxes(_ value: Any) -> [Box] {
     }
 }
 
+@Test func growingTranslation() {
+    for case let run as [[Any]] in samples["growing"]! {
+        var now = Growing(number: 1)
+        for step in run {
+            let (said, text, certain) = (step[0] as! String, step[1] as! String, step[2] as! String)
+            #expect(now.begin(said) == step[4] as! String)
+            #expect(now.behind(certain, said) == (step[5] as! NSNumber).boolValue)
+            #expect(now.add(said, text, settled: (step[3] as! NSNumber).boolValue) == (step[6] as! NSNumber).boolValue)
+            #expect(now.shown == step[7] as! String)
+        }
+    }
+}
+
 @Test func completeSentences() {
     #expect(looksComplete("Where is everybody?”") && looksComplete("行こう。"))
     #expect(!looksComplete("as if it") && !looksComplete(""))

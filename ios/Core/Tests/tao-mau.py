@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[2]), str(HERE.parents[2] / "tests")]
 
 import test_text  # noqa: E402
-from man_dich.speech.session import Sentences  # noqa: E402
+from man_dich.speech.session import Growing, Sentences  # noqa: E402
 from man_dich.style import SubtitleStyle  # noqa: E402
 from man_dich.textutil import SubtitleTracker, compare, join_text, normalize  # noqa: E402
 
@@ -89,6 +89,25 @@ def sentence_runs() -> list:
     return runs
 
 
+def growing_runs() -> list:
+    """Bản dịch giả: mỗi lần dịch dài thêm một đoạn, thỉnh thoảng đổi ý ở cuối."""
+    runs = []
+    for source, result in zip(SAID * 6, (SAID[1:] + SAID[:1]) * 6):
+        now, steps = Growing(1), []
+        for part in range(1, 9):
+            said, text = source[:len(source) * part // 8], result[:len(result) * part // 8]
+            if pick.random() < 0.3:
+                said = garble(said)
+            if pick.random() < 0.5:
+                text = text[:-6] + garble(text[-6:])
+            certain = said[:len(said) * 2 // 3] if pick.random() < 0.5 else ""
+            asked = [now.begin(said), now.behind(certain, said)]
+            settled = pick.random() < 0.3
+            steps.append([said, text, certain, settled, *asked, now.add(said, text, settled), now.shown])
+        runs.append(steps)
+    return runs
+
+
 all_texts = texts()
 near = [(t, garble(t)) for t in all_texts if t for _ in range(6)]
 data = {
@@ -98,5 +117,6 @@ data = {
     "tracker": tracker_runs(),
     "style": style_runs(),
     "sentences": sentence_runs(),
+    "growing": growing_runs(),
 }
 (HERE / "CoreTests/mau/chu.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")

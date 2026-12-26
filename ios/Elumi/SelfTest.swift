@@ -96,7 +96,7 @@ struct SelfTest {
         for (_, text) in Self.lines + Self.lines {
             let start = ContinuousClock.now
             do {
-                let (result, speed) = try await model.local.translate(text)
+                let result = try await model.local.translate(text)!, speed = await model.local.speed!
                 note(String(format: "Hy-MT3 %.0f ms (đọc %d từ trong %.0f ms, viết %.1f từ/giây): %@", seconds(start) * 1000,
                             speed.promptTokens, speed.promptSeconds * 1000, Double(speed.tokens) / speed.seconds, result))
             } catch { return note("Hy-MT3 LỖI \(error)") }

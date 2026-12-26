@@ -132,8 +132,3 @@ final class Listener {
         }
     }
 }
-
-struct Trouble: LocalizedError {
-    let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
-}
