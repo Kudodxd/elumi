@@ -43,6 +43,9 @@ Net *net_open(const char *path, int threads) {
         || failed(api->SetIntraOpNumThreads(options, threads))
         // Luồng rảnh thì ngủ: ở nền app chỉ có khoảng hai nhân, quay vòng chờ là giành chỗ của model dịch.
         || failed(api->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0"))
+        // Đọc xong trả RAM lại ngay (bớt 180 MB, chậm thêm 15 ms): iPad 4 GB còn phải chứa model dịch và trình duyệt.
+        || failed(api->DisableCpuMemArena(options))
+        || failed(api->DisableMemPattern(options))
         || failed(api->CreateSession(env, path, options, &net->session))
         || failed(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &net->memory))
         || failed(api->GetAllocatorWithDefaultOptions(&allocator))
