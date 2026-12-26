@@ -45,7 +45,9 @@ _backoffs = {engine_id: Backoff() for engine_id in ENGINES}
 
 def make_translator(settings: Settings):
     engine = ENGINES[settings.engine]
-    translator = CachedTranslator(PoliteTranslator(engine.build(settings), engine.name, _backoffs[engine.id]))
+    inner = engine.build(settings)
+    translator = CachedTranslator(PoliteTranslator(inner, engine.name, _backoffs[engine.id]))
+    translator.go_on = getattr(inner, "go_on", None)
     if engine.on_device:
         translator.parallel = 1  # model chỉ làm được một câu mỗi lúc, gửi thêm chỉ tạo hàng chờ
     return translator

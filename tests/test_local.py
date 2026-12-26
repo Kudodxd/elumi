@@ -48,6 +48,23 @@ def test_retries_without_context_when_previous_lines_leak():
     assert not too_long("Hi", "Xin chào bạn nhé") and too_long("白月", leaked)
 
 
+def test_a_translation_already_shown_is_continued_with_the_same_prompt():
+    class Model:
+        def __init__(self, *replies):
+            self.replies, self.asked = list(replies), []
+
+        def go_on(self, prompt, begin, stop):
+            self.asked.append((prompt, begin))
+            return self.replies.pop(0)
+
+    m = Model("Hôm qua tôi đi chơi", None)
+    t = LocalTranslator([("白月", "Bạch Nguyệt")], m)
+    assert t.go_on("白月昨天出去玩", "vi", ("谢谢",), "Hôm qua") == "Hôm qua tôi đi chơi"
+    assert m.asked == [(build_prompt("白月昨天出去玩", "vi", ("谢谢",), t.names), "Hôm qua")]
+    assert t.go_on("2026", "vi") == "2026" and t.go_on("白月昨天", "vi") is None
+    assert make_translator(Settings()).go_on and not make_translator(Settings(engine="google")).go_on
+
+
 def test_numbers_are_kept_and_empty_reply_is_an_error():
     m = FakeModel("")
     assert LocalTranslator((), m).translate(["2026", "10 : 30"], "vi") == ["2026", "10 : 30"] and not m.prompts

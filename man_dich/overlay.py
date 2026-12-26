@@ -540,6 +540,8 @@ class SpeechOverlay(SubtitleOverlay):
         self.source = WordLabel()
         self.source.hide()
         super().__init__(screen, settings)
+        for label in (self.source, self.label):
+            label.align = Qt.AlignmentFlag.AlignLeft  # câu dài dần mà căn giữa thì cả dòng xê dịch theo
         self._hold_timer = QTimer(self)
         self._hold_timer.setSingleShot(True)
         self._hold_timer.timeout.connect(self._release)
@@ -554,7 +556,17 @@ class SpeechOverlay(SubtitleOverlay):
         s = self.settings
         self.source.set_look(caption_font(s, 0.7, QFont.Weight.Normal), with_opacity(s.source_color, s.text_opacity),
                              with_opacity(s.back_color, s.back_opacity), s.edge)
+        self._free_room()
         super().apply_look()
+
+    def _keep_room(self):
+        """Giữ chỗ cao nhất mỗi phần đã chiếm: câu sau ngắn hơn thì chữ không nhảy lên xuống."""
+        for label in (self.source, self.label):
+            label.setMinimumHeight(max(label.minimumHeight(), label.heightForWidth(label.width())))
+
+    def _free_room(self):
+        for label in (self.source, self.label):
+            label.setMinimumHeight(0)
 
     def show_sample(self, on: bool):
         if not on and self.source.text() == self.SAMPLE_SOURCE:
@@ -632,6 +644,7 @@ class SpeechOverlay(SubtitleOverlay):
             self._hide_timer.start(self.HOLD)  # đang giữ yên câu: để lát nữa
             return
         self.source.hide()
+        self._free_room()
         super()._clear()
 
     def _screen(self) -> QRect:
@@ -645,6 +658,13 @@ class SpeechOverlay(SubtitleOverlay):
         bottom = self.geometry().bottom() if self._moved else screen.bottom() - round(screen.height() * self.BOTTOM)
         x = self.x() if self._moved else screen.center().x() - size.width() // 2
         self._place(QRect(QPoint(x, bottom + 1 - size.height()), size))
+        self.layout().activate()
+        self._keep_room()
+
+    def mouseMoveEvent(self, e):
+        if self._pull:
+            self._free_room()  # đang đổi kích cỡ khung: tính lại chỗ từ đầu
+        super().mouseMoveEvent(e)
 
 
 def fit_font(text: str, width: float, height: float, line_height: float) -> QFont:
