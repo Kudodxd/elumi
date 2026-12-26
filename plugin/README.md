@@ -13,7 +13,8 @@ Sau khi mã thay đổi, bấm nút tải lại của plugin trong `chrome://ext
 
 ## Dùng
 
-- **译** trên thanh điều khiển của video: bật hoặc tắt. Plugin nhớ lựa chọn cho các video sau.
+- Nút logo (màn hình đội dấu mũ, có dấu nặng bên dưới) trên thanh điều khiển của video: bật
+  hoặc tắt. Đang bật thì hai dấu màu vàng. Plugin nhớ lựa chọn cho các video sau.
 - Bấm vào một từ trong dòng vàng: video tạm dừng và hiện nghĩa. Bấm ✕ để xem tiếp.
 - **☰**: danh sách 60 câu gần nhất đã qua. Bấm vào một câu để quay lại đó.
 

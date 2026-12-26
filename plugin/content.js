@@ -31,8 +31,22 @@
   root.append(card, lines);
   card.hidden = lines.hidden = list.hidden = true;
 
-  const toggleButton = el('button', 'ytp-button mandich-button', '译');
+  // Logo của Màn Dịch, cùng hình với man_dich/logo.svg của ứng dụng. Màu nằm trong content.css.
+  const svg = (tag, attributes) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attributes)) e.setAttribute(name, value);
+    return e;
+  };
+  const logo = svg('svg', { class: 'mandich-logo', viewBox: '0 0 18 18', 'aria-hidden': 'true' });
+  logo.append(
+    svg('path', { d: 'M6 4.1L9 1.5L12 4.1' }),
+    svg('rect', { x: 1.5, y: 7, width: 15, height: 6, rx: 2.6 }),
+    svg('circle', { cx: 9, cy: 16.6, r: 1.3 }));
+
+  const toggleButton = el('button', 'ytp-button mandich-button');
   toggleButton.title = 'Dịch phụ đề sang tiếng Việt';
+  toggleButton.setAttribute('aria-label', toggleButton.title);
+  toggleButton.append(logo);
   const listButton = el('button', 'ytp-button mandich-button', '☰');
   listButton.title = 'Xem lại các câu đã qua';
 

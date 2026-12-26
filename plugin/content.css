@@ -52,3 +52,10 @@
   color: #fff; font-size: 20px; opacity: .75;
 }
 .ytp-right-controls .mandich-button[aria-pressed="true"] { color: #ffd84d; opacity: 1; }
+/* Khi tắt cả logo trắng và mờ, khi bật thì dấu mũ và dấu nặng màu vàng, khung vẫn trắng. */
+.ytp-chrome-controls .ytp-right-controls .mandich-button[aria-pressed="false"] { opacity: .75; }
+.ytp-right-controls .mandich-button .mandich-logo {
+  width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.mandich-logo rect { stroke: #fff; }
+.mandich-logo circle { fill: currentColor; stroke: none; }
