@@ -442,13 +442,11 @@ class Controller(QObject):
 
     def start_live(self, rect: QRect, translator):
         self.stop_live()
-        self.settings.last_region = [rect.x(), rect.y(), rect.width(), rect.height()]
-        self._save_settings()
         self.frame = RegionFrame(rect)
+        self.frame.resized.connect(self._region_resized)
         self.overlay = SubtitleOverlay(rect, self.settings)
         self._connect_overlay()
-        self.session = LiveSession(self.capturer, self.live_ocr, translator,
-                                   Rect(rect.x(), rect.y(), rect.width(), rect.height()),
+        self.session = LiveSession(self.capturer, self.live_ocr, translator, self._remember_region(rect),
                                    self.settings.target)
         self.session.translated.connect(self._live_translated)
         self.session.untranslated.connect(self._live_untranslated)
@@ -460,6 +458,18 @@ class Controller(QObject):
         self.overlay.show()
         self.session.start()
         self._set_running(True)
+
+    def _remember_region(self, rect: QRect) -> Rect:
+        """Nhớ vùng phụ đề cho lần dịch sau."""
+        self.settings.last_region = [rect.x(), rect.y(), rect.width(), rect.height()]
+        self._save_settings()
+        return Rect(*self.settings.last_region)
+
+    def _region_resized(self, rect: QRect, done: bool):
+        """Khung dịch đi theo viền trong lúc kéo; thả chuột rồi mới đọc vùng mới."""
+        self.overlay.follow(rect)
+        if done:
+            self.session.region = self._remember_region(rect)
 
     def _live_translated(self, _source: str, text: str):
         self._translator_works()
@@ -500,6 +510,7 @@ class Controller(QObject):
 
     def _connect_overlay(self):
         self.overlay.closed.connect(self.stop_live)
+        self.overlay.resized.connect(self._save_settings)
         self.overlay.pause_toggled.connect(self.toggle_pause)
         self.overlay.options_clicked.connect(self.toggle_options)
         self.overlay.history_clicked.connect(self.toggle_history)
@@ -520,6 +531,7 @@ class Controller(QObject):
             overlay = self.sample = SpeechOverlay(screen.geometry(), self.settings)
             overlay.be_sample()
             overlay.closed.connect(self.close_options)
+            overlay.resized.connect(self._save_settings)
             overlay.show()
         overlay.show_sample(True)
         self.panel = OptionsPanel(self.settings)

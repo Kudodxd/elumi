@@ -1,7 +1,7 @@
 """Các cửa sổ nổi: chọn vùng, khung phụ đề dịch, bản dịch đè lên chữ gốc."""
-from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen, QRegion
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLayout, QToolButton, QVBoxLayout, QWidget
 
 from .caption import CaptionLabel, WordLabel, caption_font, with_opacity
 from .macos import activate_app, float_everywhere
@@ -10,6 +10,13 @@ from .words import Word
 FLOATING = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.NoDropShadowWindowHint)
 GAP = 10
+CORNER = 16  # nhấn cách góc chừng này thì kéo cả hai cạnh
+# Cạnh đi theo chuột khi kéo, (ngang, dọc): -1 trái hoặc trên, 1 phải hoặc dưới, 0 đứng yên
+CURSORS = {(0, 0): Qt.CursorShape.ArrowCursor,
+           (-1, 0): Qt.CursorShape.SizeHorCursor, (1, 0): Qt.CursorShape.SizeHorCursor,
+           (0, -1): Qt.CursorShape.SizeVerCursor, (0, 1): Qt.CursorShape.SizeVerCursor,
+           (-1, -1): Qt.CursorShape.SizeFDiagCursor, (1, 1): Qt.CursorShape.SizeFDiagCursor,
+           (1, -1): Qt.CursorShape.SizeBDiagCursor, (-1, 1): Qt.CursorShape.SizeBDiagCursor}
 
 
 def place_beside(region: QRect, size, screen: QRect) -> QPoint:
@@ -27,19 +34,38 @@ def place_beside(region: QRect, size, screen: QRect) -> QPoint:
     return QPoint(x, y)
 
 
-class _Floating(QWidget):
-    click_through = False
+def sides_at(pos: QPoint, box: QRect, band: int) -> tuple[int, int]:
+    """Kéo từ chỗ này thì cạnh nào đi theo. Chỉ tính dải rộng `band` sát mép khung."""
+    if box.adjusted(band, band, -band, -band).contains(pos):
+        return 0, 0
+    side = lambda at, length: -1 if at < CORNER else 1 if at >= length - CORNER else 0  # noqa: E731
+    return side(pos.x(), box.width()), side(pos.y(), box.height())
 
+
+def stretch(old: QRect, sides: tuple[int, int], by: QPoint, least: QSize) -> QRect:
+    """Khung sau khi kéo đi một đoạn: cạnh đối diện đứng yên, không ra khỏi màn hình, không nhỏ hơn `least`."""
+    screen = (QGuiApplication.screenAt(old.center()) or QGuiApplication.primaryScreen()).geometry()
+    new, (across, down) = QRect(old), sides
+    if across < 0:
+        new.setLeft(max(screen.left(), min(old.left() + by.x(), old.right() + 1 - least.width())))
+    elif across > 0:
+        new.setRight(min(screen.right(), max(old.right() + by.x(), old.left() - 1 + least.width())))
+    if down < 0:
+        new.setTop(max(screen.top(), min(old.top() + by.y(), old.bottom() + 1 - least.height())))
+    elif down > 0:
+        new.setBottom(min(screen.bottom(), max(old.bottom() + by.y(), old.top() - 1 + least.height())))
+    return new
+
+
+class _Floating(QWidget):
     def __init__(self):
         super().__init__(None, FLOATING)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-        if self.click_through:
-            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     def showEvent(self, event):
         super().showEvent(event)
-        float_everywhere(self, self.click_through)
+        float_everywhere(self)
 
 
 class Draggable(_Floating):
@@ -209,35 +235,80 @@ class RegionSelector(_Floating):
 
 
 class RegionFrame(_Floating):
-    """Viền mảnh quanh vùng đang theo dõi, chuột bấm xuyên qua."""
+    """Viền quanh vùng đang theo dõi. Kéo cạnh hoặc góc để đổi kích cỡ vùng.
 
-    click_through = True
-    MARGIN = 4
+    Chỉ dải sát viền nhận chuột, nên vẫn bấm được vào video ở bên trong. Phải cắt cửa sổ
+    bằng mặt nạ: để trong suốt thôi thì macOS vẫn giao chuột cho cửa sổ của Qt.
+    """
+
+    resized = Signal(QRect, bool)  # vùng mới, đã thả chuột chưa
+    OUT, IN = 8, 4  # bề dày dải nhận chuột, ngoài và trong vùng; ngoài phải nhỏ hơn GAP
 
     def __init__(self, region: QRect):
         super().__init__()
-        m = self.MARGIN
-        self.setGeometry(region.adjusted(-m, -m, m, m))
+        self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus)  # kéo xong, phím cách vẫn về trình phát video
+        self.setMouseTracking(True)
+        self._pull = None  # (cạnh đang kéo, chỗ nhấn chuột, vùng lúc nhấn)
+        self._surround(region)
+
+    def _surround(self, region: QRect):
+        self.region = region
+        self.setGeometry(region.adjusted(-self.OUT, -self.OUT, self.OUT, self.OUT))
+        band = self.OUT + self.IN
+        self.setMask(QRegion(self.rect()).subtracted(QRegion(self.rect().adjusted(band, band, -band, -band))))
+
+    def mousePressEvent(self, e):
+        sides = sides_at(e.position().toPoint(), self.rect(), self.OUT + self.IN)
+        if e.button() == Qt.MouseButton.LeftButton and any(sides):
+            self._pull = sides, e.globalPosition().toPoint(), self.region
+
+    def mouseMoveEvent(self, e):
+        if self._pull is None:
+            self.setCursor(CURSORS[sides_at(e.position().toPoint(), self.rect(), self.OUT + self.IN)])
+            return
+        sides, start, old = self._pull
+        region = stretch(old, sides, e.globalPosition().toPoint() - start,
+                         QSize(RegionSelector.MIN_SIZE, RegionSelector.MIN_SIZE))
+        if region != self.region:
+            self._surround(region)
+            self.resized.emit(region, False)
+
+    def mouseReleaseEvent(self, _):
+        pull, self._pull = self._pull, None
+        if pull and pull[2] != self.region:
+            self.resized.emit(self.region, True)
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setPen(QPen(QColor(255, 213, 74, 200), 2, Qt.PenStyle.DashLine))
-        p.drawRect(self.rect().adjusted(1, 1, -1, -1))
+        p.setClipRegion(self.mask())
+        p.fillRect(self.rect(), QColor(0, 0, 0, 1))  # gần trong suốt nhưng vẫn nhận chuột
+        line, color = self.rect().adjusted(5, 5, -5, -5), QColor(255, 213, 74, 200)
+        p.setPen(QPen(color, 2, Qt.PenStyle.DashLine))
+        p.drawRect(line)
+        p.setPen(QPen(color, 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin))
+        for corner, x, y in ((line.topLeft(), 12, 12), (line.topRight(), -12, 12),
+                             (line.bottomLeft(), 12, -12), (line.bottomRight(), -12, -12)):
+            p.drawPolyline([corner + QPoint(x, 0), corner, corner + QPoint(0, y)])
 
 
 class SubtitleOverlay(Draggable):
-    """Khung hiện bản dịch cạnh vùng phụ đề. Kéo để dời chỗ."""
+    """Khung hiện bản dịch cạnh vùng phụ đề. Kéo để dời chỗ, kéo cạnh hoặc góc để đổi kích cỡ."""
 
     closed = Signal()
+    resized = Signal()  # người dùng vừa kéo xong, kích cỡ mới đã nằm trong cài đặt
     pause_toggled = Signal()
     options_clicked = Signal()
     history_clicked = Signal()
     word_clicked = Signal(str, object, QPoint)  # lời gốc, từ được bấm, chỗ bấm trên màn hình
     SAMPLE = "Phụ đề sẽ trông như thế này"
+    SIZE = "subtitle_width", "subtitle_height"  # tên trong cài đặt của kích cỡ người dùng đã kéo
+    BAND, MIN_WIDTH = 8, 240  # dải sát mép để kéo, không lấn vào chữ và nút
+    GROWS_UP = False  # chữ dài ra thì khung cao lên phía trên hay xuống phía dưới
 
     def __init__(self, region: QRect, settings):
         super().__init__()
         self.region, self.settings = region, settings
+        self._pull = None  # (cạnh đang kéo, chỗ nhấn chuột, khung lúc nhấn)
         self._sampling = False  # đang mở bảng tùy chọn: khung trống thì hiện câu mẫu
         self._source_gone = False
         self._shown_for = QElapsedTimer()
@@ -268,9 +339,15 @@ class SubtitleOverlay(Draggable):
 
         self.texts = texts = QVBoxLayout()
         texts.setSpacing(4)
+        texts.addStretch(1)  # khung kéo cao hơn chữ thì chữ nằm giữa
         texts.addWidget(self.label)
         texts.addWidget(self.note)
+        texts.addStretch(1)
+        for label in (self.label, self.note):  # không thì giữ con trỏ đổi cỡ của mép khung
+            label.setCursor(Qt.CursorShape.ArrowCursor)
+        self.setMouseTracking(True)
         row = QHBoxLayout(self)
+        row.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         row.setContentsMargins(14, 10, 8, 10)
         row.setSpacing(4)
         row.addLayout(texts, 1)
@@ -315,6 +392,11 @@ class SubtitleOverlay(Draggable):
     def reading_time(text: str) -> int:
         """Thời gian tối thiểu (ms) để kịp đọc một câu."""
         return max(1200, min(3500, len(text) * 55))
+
+    def follow(self, region: QRect):
+        """Vùng phụ đề vừa đổi kích cỡ: khung dịch đi theo."""
+        self.region = region
+        self._relayout()
 
     def set_paused(self, paused: bool):
         self.paused = paused
@@ -370,15 +452,53 @@ class SubtitleOverlay(Draggable):
         screen = QGuiApplication.screenAt(self.region.center()) or QGuiApplication.primaryScreen()
         return screen.geometry()
 
-    def _relayout(self):
+    def _auto_width(self) -> int:
+        return max(self.region.width(), 360)
+
+    def _fitting(self) -> QSize:
+        """Kích cỡ người dùng đã kéo, chưa kéo thì tự tính. Chữ cần cao hơn thì khung vẫn cao thêm."""
         screen = self._screen()
-        width = min(max(self.region.width(), 360), screen.width() - 8)
-        self.setFixedWidth(width)
+        width, height = (getattr(self.settings, name) for name in self.SIZE)
+        width = min(width or self._auto_width(), screen.width() - 8)
         self.layout().activate()
-        height = max(self.layout().heightForWidth(width), self.layout().minimumSize().height())
-        self.setFixedHeight(height)
-        if not self._moved:
-            self.move(place_beside(self.region, self.size(), screen))
+        return QSize(width, max(self.layout().heightForWidth(width), self.layout().minimumSize().height(),
+                                min(height, screen.height() - 8)))
+
+    def _relayout(self):
+        size = self._fitting()
+        self.setGeometry(QRect(self.pos() if self._moved else place_beside(self.region, size, self._screen()), size))
+
+    def mousePressEvent(self, e):
+        sides = sides_at(e.position().toPoint(), self.rect(), self.BAND)
+        if e.button() == Qt.MouseButton.LeftButton and any(sides):
+            self._pull = sides, e.globalPosition().toPoint(), self.geometry()
+        else:
+            super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._pull is None:
+            if not e.buttons():
+                self.setCursor(CURSORS[sides_at(e.position().toPoint(), self.rect(), self.BAND)])
+            super().mouseMoveEvent(e)
+            return
+        (across, down), start, old = self._pull
+        new = stretch(old, (across, down), e.globalPosition().toPoint() - start, QSize(self.MIN_WIDTH, 1))
+        for name, moved, value in zip(self.SIZE, (across, down), (new.width(), new.height())):
+            if moved:
+                setattr(self.settings, name, value)
+        self._moved = True
+        new = QRect(old.topLeft(), self._fitting())
+        if across < 0:
+            new.moveRight(old.right())
+        if down < 0 or not down and self.GROWS_UP:
+            new.moveBottom(old.bottom())
+        self.setGeometry(new)
+
+    def mouseReleaseEvent(self, e):
+        pull, self._pull = self._pull, None
+        if pull and pull[2] != self.geometry():
+            self.resized.emit()
+        super().mouseReleaseEvent(e)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -388,6 +508,11 @@ class SubtitleOverlay(Draggable):
         color.setAlpha(max(1, color.alpha()))  # gần trong suốt nhưng vẫn nhận chuột
         p.setBrush(color)
         p.drawRoundedRect(self.rect(), 12, 12)
+        corner = QPointF(self.rect().bottomRight())  # hai vạch chéo báo là kéo được
+        for color, shift in ((QColor(8, 8, 8, 150), 1), (QColor(214, 214, 222, 170), 0)):
+            p.setPen(QPen(color, 1.5))
+            for n in (10, 14):
+                p.drawLine(corner + QPointF(shift - n, shift - 3), corner + QPointF(shift - 3, shift - n))
 
 
 class SpeechOverlay(SubtitleOverlay):
@@ -396,6 +521,8 @@ class SpeechOverlay(SubtitleOverlay):
     BOTTOM = 0.07  # khoảng cách tới đáy, tính theo chiều cao màn hình
     HOLD = 2500  # chuột vừa di trên dòng lời gốc: giữ yên câu chừng này ms để kịp bấm
     SAMPLE_SOURCE = "字幕はこのように表示されます"
+    SIZE = "speech_width", "speech_height"
+    GROWS_UP = True
 
     def __init__(self, screen: QRect, settings):
         self._number = 0       # câu đang hiện lời gốc
@@ -409,7 +536,7 @@ class SpeechOverlay(SubtitleOverlay):
         self.source.pointed.connect(lambda: self._hold_timer.start(self.HOLD))
         self.source.left.connect(self._release)
         self.source.picked.connect(self.word_clicked)
-        self.texts.insertWidget(0, self.source)
+        self.texts.insertWidget(1, self.source)
         self.label.setText("Đang mở model nghe…")
         self._relayout()
 
@@ -497,15 +624,17 @@ class SpeechOverlay(SubtitleOverlay):
         self.source.hide()
         super()._clear()
 
+    def _screen(self) -> QRect:
+        return self.region
+
+    def _auto_width(self) -> int:
+        return min(max(round(self.region.width() * 0.6), 480), 1100)
+
     def _relayout(self):
-        screen = self.region
+        screen, size = self.region, self._fitting()
         bottom = self.geometry().bottom() if self._moved else screen.bottom() - round(screen.height() * self.BOTTOM)
-        width = min(max(round(screen.width() * 0.6), 480), 1100, screen.width() - 8)
-        self.setFixedWidth(width)
-        self.layout().activate()
-        height = max(self.layout().heightForWidth(width), self.layout().minimumSize().height())
-        self.setFixedHeight(height)
-        self.move(self.x() if self._moved else screen.center().x() - width // 2, bottom + 1 - height)
+        x = self.x() if self._moved else screen.center().x() - size.width() // 2
+        self.setGeometry(QRect(QPoint(x, bottom + 1 - size.height()), size))
 
 
 def fit_font(text: str, width: float, height: float, line_height: float) -> QFont:
