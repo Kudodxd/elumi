@@ -19,6 +19,6 @@ Cần Windows 10 (bản 2004) hoặc Windows 11, 64 bit. Nên có card đồ ho�
 2. Mở **Elumi.exe**. Nếu Windows báo "đã bảo vệ máy tính của bạn", bấm Thông tin thêm → **Vẫn chạy** (Run anyway).
 3. Trong cửa sổ Elumi, bấm **Tải model còn thiếu** (khoảng 3,9 GB, chỉ một lần).
 
-Nghe giọng nói nên để Qwen3-ASR (mặc định). Whisper trên Windows chạy bằng CPU nên chậm. Bản này đã chạy thử trên Windows thật nhưng chưa thử trên máy có card đồ hoạ.
+Nghe giọng nói nên để Qwen3-ASR (mặc định). Whisper trên Windows chạy bằng CPU nên chậm, máy yếu có thể không kịp theo video. Bản này đã chạy thử trên Windows thật nhưng chưa thử trên máy có card đồ hoạ.
 
 Phím tắt và những điểm khác bản Mac nằm trong file `Huong dan.txt`.

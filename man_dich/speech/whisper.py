@@ -84,7 +84,7 @@ class WhisperModel:
             except queue.Empty:
                 if time.monotonic() < end:
                     continue
-                reply = {"error": "không trả lời", "gone": True}
+                reply = {"error": "không trả lời kịp. Máy chậm thì nên nghe bằng Qwen3-ASR", "gone": True}
             if "error" in reply and ("id" not in reply or wanted(reply)):
                 self._close()
                 raise SpeechError(f"Không dùng được Whisper: {reply['error']}.")

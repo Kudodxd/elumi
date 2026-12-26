@@ -26,7 +26,7 @@ App nằm ở góc phải thanh tác vụ (có thể trong mũi tên ^). Phím t
 KHÁC BẢN MAC
 
 - Không có Apple Translation. Có Hy-MT3, Google, DeepL, Claude.
-- Whisper chạy bằng CPU nên chậm. Nghe giọng nói nên để Qwen3-ASR (mặc định).
+- Whisper chạy bằng CPU nên chậm, máy yếu có thể không kịp theo video. Nghe giọng nói nên để Qwen3-ASR (mặc định).
 - Hy-MT3 7B cần khoảng 6 GB bộ nhớ card, nên card 6 GB có thể không đủ.
 - Khi app đang đọc chữ, cửa sổ của nó không hiện trong ảnh chụp hay khi chia sẻ màn hình.
 - Phim có khoá bản quyền (Netflix…) có thể bị Windows chụp thành màu đen. Khi đó dùng dịch giọng nói.

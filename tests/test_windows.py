@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import time
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,7 @@ from man_dich.app import Controller
 from man_dich.capture import Rect
 from man_dich.config import Settings
 from man_dich.overlay import _Floating
+from man_dich.speech.whisper import WhisperModel
 from man_dich.windows import capture
 from man_dich.windows.audio import SystemAudio
 from man_dich.windows.hotkeys import HotKeys
@@ -218,20 +220,17 @@ def test_subtitle_is_read_and_translated(qapp, player, real):
 
 SAY = """Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$s.SetOutputToWaveFile('{path}')
-$s.Speak('{text}')
+$s.SetOutputToWaveFile('{path}', (New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono')))
+$s.Speak('Good morning everyone. The meeting starts at nine, so please take a seat near the window.')
 $s.Dispose()"""
 
 
-@pytest.mark.parametrize("model, text", [
-    ("qwen", "Good morning everyone. The meeting starts at nine, so please take a seat near the window."),
-    ("whisper", "Good morning everyone.")])  # Whisper chạy bằng CPU, máy của GitHub không kịp nghe câu dài
-def test_speech_from_the_speakers_is_written_and_translated(qapp, real, tmp_path, model, text):
+def test_speech_from_the_speakers_is_written_and_translated(qapp, real, tmp_path):
     import winsound
 
     wav = tmp_path / "noi.wav"
-    subprocess.run(["powershell", "-NoProfile", "-Command", SAY.format(path=wav, text=text)], check=True)
-    c = real(speech_language="English", speech_model=model)
+    subprocess.run(["powershell", "-NoProfile", "-Command", SAY.format(path=wav)], check=True)
+    c = real(speech_language="English")
     c.start_speech()
     said, texts, problems = [], [], []
     ready = []
@@ -241,12 +240,28 @@ def test_speech_from_the_speakers_is_written_and_translated(qapp, real, tmp_path
     c.session.failed.connect(lambda why, fatal: problems.append(why))
     assert wait_until(qapp, lambda: ready or problems, 120) and not problems, problems
     winsound.PlaySound(str(wav), winsound.SND_FILENAME | winsound.SND_ASYNC)
-    last = text.split()[-1].strip(".")
-    done = wait_until(qapp, lambda: any(final and last in heard for _, heard, final in said)
+    done = wait_until(qapp, lambda: any(final and "window" in text for _, text, final in said)
                       and any(final for *_, final in texts), 240)
     print([s for s in said if s[2]], [t for t in texts if t[2]], problems)
-    shoot("giong-noi-" + model)
+    shoot("giong-noi")
     assert done
+
+
+def test_whisper_runs_in_its_own_process(real, tmp_path):
+    """Chỉ thử chép một đoạn: vừa nghe vừa dịch cùng bằng CPU thì máy của GitHub không kịp."""
+    wav = tmp_path / "noi.wav"
+    subprocess.run(["powershell", "-NoProfile", "-Command", SAY.format(path=wav)], check=True)
+    with wave.open(str(wav)) as f:
+        audio = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
+    model = WhisperModel()
+    try:
+        model.load()
+        started = time.perf_counter()
+        heard = model.transcribe(audio, "English")
+        print(heard.text, round(time.perf_counter() - started, 1), "s cho", round(len(audio) / 16000, 1), "s tiếng")
+        assert "window" in heard.text
+    finally:
+        model.unload()
 
 
 @pytest.mark.skipif(not APP, reason="chưa đóng gói")
