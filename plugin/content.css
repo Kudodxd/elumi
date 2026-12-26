@@ -1,0 +1,54 @@
+/* Màu giống khung phụ đề của ứng dụng Màn Dịch: vàng là lời gốc, trắng là bản dịch. */
+.mandich {
+  position: absolute; inset: auto 0 76px 0; z-index: 60;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  container-type: inline-size; pointer-events: none; font-family: "YouTube Noto", Roboto, Arial, sans-serif;
+}
+.ytp-autohide .mandich { bottom: 28px; }
+.mandich:has(+ .mandich-list:not([hidden])) { right: min(384px, calc(45% + 24px)); }
+.mandich [hidden], .mandich-list[hidden], .mandich-button[hidden] { display: none !important; }
+
+/* Phụ đề của chính YouTube, ẩn khi plugin đang hiện hai dòng của mình. */
+.mandich-on .ytp-caption-window-container { display: none; }
+
+.mandich-lines {
+  max-width: 86%; padding: 6px 14px; border-radius: 8px; background: rgba(0, 0, 0, .78);
+  text-align: center; line-height: 1.35; pointer-events: auto; user-select: text; cursor: default;
+  font-size: clamp(15px, 2.5cqw, 40px);
+}
+.mandich-original { color: #ffd84d; }
+.mandich-translated { color: #fff; }
+.mandich-word { cursor: pointer; border-radius: 3px; }
+.mandich-word:hover { background: #ffd84d; color: #000; }
+
+.mandich-card {
+  position: relative; max-width: min(420px, 80%); padding: 10px 36px 10px 14px; border-radius: 8px;
+  background: #fff; color: #111; font-size: 15px; line-height: 1.4; pointer-events: auto; user-select: text;
+}
+.mandich-headword { font-size: 18px; font-weight: 600; }
+.mandich-senses { color: #555; font-size: 14px; }
+.mandich-close {
+  position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border: 0; border-radius: 4px;
+  background: none; color: #555; font-size: 14px; cursor: pointer;
+}
+.mandich-close:hover { background: #eee; }
+
+.mandich-list {
+  position: absolute; top: 12px; right: 12px; bottom: 84px; z-index: 61; width: min(360px, 45%);
+  overflow-y: auto; border-radius: 8px; background: rgba(0, 0, 0, .86); font-family: Roboto, Arial, sans-serif;
+}
+.mandich-row {
+  display: grid; grid-template-columns: 48px 1fr; gap: 2px 8px; width: 100%; padding: 8px 12px; border: 0;
+  background: none; text-align: left; font: inherit; font-size: 14px; line-height: 1.35; cursor: pointer;
+}
+.mandich-row:hover { background: rgba(255, 255, 255, .14); }
+.mandich-time { grid-row: span 2; color: #aaa; font-size: 12px; line-height: 19px; }
+.mandich-row-original { color: #ffd84d; }
+.mandich-row-translated { color: #fff; }
+.mandich-empty { padding: 12px; color: #ccc; font-size: 14px; }
+
+.ytp-right-controls .mandich-button {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: top;
+  color: #fff; font-size: 20px; opacity: .75;
+}
+.ytp-right-controls .mandich-button[aria-pressed="true"] { color: #ffd84d; opacity: 1; }
