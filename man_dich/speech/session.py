@@ -110,16 +110,20 @@ class Sentences:
 class Growing:
     """Bản dịch dài dần của một câu đang nói.
 
-    Chỉ hiện phần mà hai lần dịch liền nhau đều giống nhau, và phần đã hiện thì lần dịch sau
-    viết tiếp chứ không viết lại. Nhờ vậy không phải chờ tới dấu câu mà chữ vẫn không nhảy.
+    Ý nào lời gốc đã chắc thì hiện ngay cả bản dịch; phần sau đó chỉ hiện chỗ mà hai lần dịch liền
+    nhau đều giống nhau. Phần đã hiện thì lần dịch sau viết tiếp chứ không viết lại, nên chữ không nhảy.
     """
 
     def __init__(self, number: int = 0):
         self.number, self.source, self.result = number, "", ""  # lần dịch gần nhất
         self.shown, self._steps = "", [("", "")]  # đang hiện, và từng bước hiện thêm: (lời gốc, bản dịch)
+        self.settled = ""  # phần lời gốc đã chắc được dịch riêng gần nhất
 
-    def add(self, source: str, result: str) -> bool:
-        """Ghi lại một lần dịch; trả về có thêm chữ để hiện hay không."""
+    def add(self, source: str, result: str, settled: bool = False) -> bool:
+        """Ghi lại một lần dịch; trả về có thêm chữ để hiện hay không. settled: lời gốc đã chắc, hiện hết."""
+        if settled:
+            self.settled = self.source = source
+            self.result = result
         same = len(commonprefix([self.result, result]))
         while same and any(t[same - 1:same].isalnum() and t[same:same + 1].isalnum() for t in (self.result, result)):
             same -= 1  # đừng cắt giữa một từ
@@ -133,9 +137,12 @@ class Growing:
 
     def begin(self, source: str) -> str:
         """Phần đã hiện còn dùng được cho câu này. Lời chép đổi ở giữa thì chỉ giữ tới chỗ đó."""
-        while not normalize(source).startswith(normalize(self._steps[-1][0])):
-            self._steps.pop()
-        return self._steps[-1][1]
+        text = normalize(source)
+        return next(shown for said, shown in reversed(self._steps) if text.startswith(normalize(said)))
+
+    def behind(self, settled: str, source: str) -> bool:
+        """Phần đầu đã chắc của câu này có cần dịch riêng để hiện ngay không."""
+        return settled not in ("", self.settled) and self.begin(settled) == self.begin(source)
 
 
 class SpeechSession(QObject):
@@ -165,7 +172,7 @@ class SpeechSession(QObject):
         self._live = None                 # (số thứ tự, tiếng) của đoạn đang nói
         self._sentences = Sentences()
         self._finals: deque = deque(maxlen=self.WAITING)
-        self._draft = None                # (số thứ tự, phần đã chắc) của câu đang nói
+        self._draft = None                # (số thứ tự, câu đang nói, phần đầu đã chắc)
         self._history: deque[str] = deque(maxlen=3)
         self._votes: deque[str] = deque(maxlen=3)
         self._spoke = (0, "")             # (số thứ tự, ngôn ngữ) nhận ra ở lần chép gần nhất
@@ -322,9 +329,10 @@ class SpeechSession(QObject):
             self._emit(self.translated, number, heard.text, final)  # đã đúng ngôn ngữ cần: hiện một dòng là đủ
             return
         self._emit(self.heard, number, heard.text, final)
+        settled = self._sentences.settled
         if not final and not getattr(self.translator, "go_on", None):
-            heard = Heard(self._sentences.settled, heard.language)
-        self._send(number, heard, final)
+            heard = Heard(settled, heard.language)
+        self._send(number, heard, final, settled)
 
     def _transcribe(self, number: int, audio, final: bool, before=None) -> Heard:
         heard = self.model.transcribe(audio, self._language(number, len(audio) / RATE, final), self.hint, before,
@@ -351,7 +359,7 @@ class SpeechSession(QObject):
 
     # Dịch
 
-    def _send(self, number: int, heard: Heard, final: bool):
+    def _send(self, number: int, heard: Heard, final: bool, settled: str = ""):
         if self.translator is None or not heard.text:
             return
         with self._cond:
@@ -360,7 +368,7 @@ class SpeechSession(QObject):
                 if self._draft and self._draft[0] <= number:
                     self._draft = None
             else:
-                self._draft = (number, heard)
+                self._draft = (number, heard, settled)
             self._cond.notify_all()
 
     def _translate(self):
@@ -372,23 +380,34 @@ class SpeechSession(QObject):
                     return
                 final = bool(self._finals)
                 if final:
-                    number, heard = self._finals.popleft()
+                    (number, heard), settled = self._finals.popleft(), ""
                 else:
-                    (number, heard), self._draft = self._draft, None
+                    (number, heard, settled), self._draft = self._draft, None
                 translator, target = self.translator, self.target
             if number != now.number:
                 now = Growing(number)
             go_on = getattr(translator, "go_on", None)
-            same = now.source == heard.text  # khỏi dịch lại y hệt
-            if translator is None or same and not final and not go_on:
+            if translator is None or now.source == heard.text and not final and not go_on:
                 continue
             context = tuple(h for h in self._history if h != heard.text)
+
+            def busy() -> bool:
+                return self._stop.is_set() or not final and bool(self._finals)
+
             try:
+                if go_on and now.behind(settled, heard.text):
+                    result = go_on(settled, target, context, now.begin(settled), busy)
+                    if result is None:
+                        continue
+                    if now.add(settled, result, True):
+                        self._emit(self.translated, number, now.shown, False)
+                    if self._draft or self._finals:
+                        continue  # đã có lời mới hơn
+                same = now.source == heard.text  # khỏi dịch lại y hệt
                 if same:
                     result = now.result
                 elif go_on:
-                    result = go_on(heard.text, target, context, now.begin(heard.text),
-                                   lambda: self._stop.is_set() or not final and bool(self._finals))
+                    result = go_on(heard.text, target, context, now.begin(heard.text), busy)
                     if result is None:
                         continue  # có câu vừa nói xong: bỏ lần dịch dở này để dịch câu đó ngay
                 else:

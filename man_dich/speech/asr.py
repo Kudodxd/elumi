@@ -39,6 +39,7 @@ class Heard:
     text: str = ""
     language: str = ""            # tên theo model, ví dụ "Chinese"; rỗng nếu không rõ
     tokens: tuple[int, ...] = ()  # để lần nghe sau viết tiếp
+    asked: str = ""               # ngôn ngữ đã báo trước cho model
 
     @property
     def code(self) -> str:
@@ -133,12 +134,13 @@ class SpeechModel:
         with self._lock:
             if self._ears is None:
                 self._load()
-            kept = list(before.tokens[:-self.REDO]) if before else []
+            # Có báo trước ngôn ngữ thì model bỏ phần "language …", nên hai kiểu không viết tiếp nhau được.
+            kept = list(before.tokens[:-self.REDO]) if before and before.asked == language else []
             tokens = kept + self._write(audio, build_prompt(self._marker(), hint, language), kept,
                                         int(len(audio) / RATE * 12) + 32, stop)
             raw = self._llm.detokenize(tokens, special=True).decode("utf-8", "ignore") if tokens else ""
         name, text = parse(raw, language)
-        return Heard(text, name, tuple(tokens))
+        return Heard(text, name, tuple(tokens), language)
 
     def _marker(self) -> str:
         return self._m.mtmd_default_marker().decode()
