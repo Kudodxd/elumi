@@ -48,13 +48,13 @@ def test_short_breath_does_not_split_but_long_speech_needs_only_a_breath():
     s = Segmenter(loud_is_speech)
     assert s.feed(talk((3, 0.9), (0.3, 0), (1, 0.9))) == [] and s.speaking
     done = s.feed(talk((2, 0.9), (0.3, 0)))
-    assert len(done) == 1 and done[0].cut  # có thể người ta vẫn đang nói dở ý
+    assert len(done) == 1 and 0.2 <= done[0].pause < 0.3  # có thể người ta vẫn đang nói dở ý
 
 
 def test_endless_speech_is_cut_at_its_quietest_point():
     s = Segmenter(loud_is_speech)
     done = s.feed(talk((7.5, 0.9), (0.1, 0.4), (4, 0.9)))
-    assert len(done) == 1 and done[0].cut and 7.4 < done[0].seconds < 7.8
+    assert len(done) == 1 and done[0].pause == 0 and 7.4 < done[0].seconds < 7.8
     left = s.current()
     assert s.speaking and 3.7 < len(left) / RATE < 4.2  # phần sau chỗ cắt thuộc về câu kế tiếp
 
@@ -117,7 +117,11 @@ def test_only_text_heard_twice_is_translated_early():
     ("It costs 3.5 dollars", "It costs 3.5 dollars", ""),
 ])
 def test_unfinished_thought_is_kept_for_the_next_sentence(text, head, tail):
-    assert split_open(text) == (head, tail)
+    assert split_open(text, False) == (head, tail)
+
+
+def test_full_stop_is_kept_after_a_breath():
+    assert split_open("Tôi quên chìa khoá. Tôi nghe rồi.", True) == ("Tôi quên chìa khoá.", "Tôi nghe rồi.")
 
 
 # Nghe tiếng của máy
@@ -278,7 +282,7 @@ def test_thought_cut_in_the_middle_is_translated_with_the_next_sentence(qapp, li
     monkeypatch.setattr(SpeechSession, "FIRST", 99)
     model, tr = Script("享受科技，我们想规划五G。", "的新技术。"), FakeTranslator()
     model.gate.clear()
-    s = listen(FakeAudio((6, 0.9), (0.3, 0), (3, 0.9), (1, 0)), model, tr)
+    s = listen(FakeAudio((8, 0.9), (0.1, 0.4), (4, 0.9), (1, 0)), model, tr)
     assert wait_until(qapp, lambda: s._done == 2, 5)
     model.gate.set()
     assert wait_until(qapp, lambda: len(finals(s.out)) == 2, 5)
@@ -294,7 +298,7 @@ def test_unfinished_thought_is_not_lost_when_only_noise_follows(qapp, listen, mo
     assert wait_until(qapp, lambda: s._done == 2, 5)
     model.gate.set()
     assert wait_until(qapp, lambda: len(finals(s.out)) == 2, 5)
-    assert finals(s.heard_log) == [(1, "你好你好你好，"), (2, "再见")]
+    assert finals(s.heard_log) == [(1, "你好你好你好，"), (2, "再见。")]
 
 
 def test_complete_sentence_is_shown_whole_when_nobody_goes_on(qapp, listen, monkeypatch):

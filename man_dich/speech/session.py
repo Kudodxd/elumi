@@ -18,6 +18,7 @@ from .audio import Steady
 from .segment import RATE, Segmenter
 
 _STOPS = "。！？!?…，、；;：:,."
+_ENDS = tuple("。！？!?.")
 _FILLERS = {"呃", "um", "uh", "uhm", "er", "えー", "えーと", "ええと", "음", "ờm"}  # đứng một mình thì không cần dịch
 
 
@@ -39,15 +40,18 @@ def settled(old: str, new: str) -> str:
     return new[:_last_stop(new, same)].strip()
 
 
-def split_open(text: str) -> tuple[str, str]:
-    """Tách ý nói dở ở cuối câu bị cắt: "Trời mưa, nên tôi." thành ("Trời mưa,", "nên tôi").
+def split_open(text: str, breath: bool) -> tuple[str, str]:
+    """Tách ý cuối của câu bị cắt vì đã dài: "Trời mưa, nên tôi." thành ("Trời mưa,", "nên tôi").
 
-    Dấu chấm cuối là model tự thêm vào nên bỏ đi. Không có dấu câu bên trong, hoặc
-    phần dở chiếm gần hết, thì để nguyên cả câu.
+    Model luôn thêm dấu chấm ở cuối. Người nói có nghỉ lấy hơi (breath) thì dấu đó có thể
+    đúng nên giữ lại, không nghỉ thì bỏ. Không có dấu câu bên trong, hoặc ý cuối chiếm
+    gần hết, thì để nguyên cả câu.
     """
     body = text.rstrip(_STOPS + " ")
     end = _last_stop(body, len(body))
-    return (body[:end].strip(), body[end:].strip()) if end > 0.3 * len(body) else (text, "")
+    if end <= 0.3 * len(body):
+        return text, ""
+    return body[:end].strip(), (text if breath else body)[end:].strip()
 
 
 class SpeechSession(QObject):
@@ -211,7 +215,9 @@ class SpeechSession(QObject):
             length, passes, rest_until = len(audio), passes + 1, time.monotonic() + cost * self.REST
             if heard.text and not self._stop.is_set():
                 sure = settled(last.text, heard.text)
-                self._show(n, self._joined(heard, heard.text), False, sure and self._joined(heard, sure).text)
+                if sure or self._open.text[-1:] in _ENDS:  # ý để dành đã trọn thì dịch ngay
+                    sure = self._joined(heard, sure).text
+                self._show(n, self._joined(heard, heard.text), False, sure)
                 self.probe("partial", number=n, text=heard.text, seconds=len(audio) / RATE, cost=cost)
             last = heard
 
@@ -224,9 +230,9 @@ class SpeechSession(QObject):
             heard = Heard()
         whole, self._open = self._joined(heard, heard.text), Heard()
         with self._cond:
-            goes_on = utterance and utterance.cut and (self._live or self._spoken)
+            goes_on = utterance and utterance.pause < self.segmenter.PAUSE and (self._live or self._spoken)
         if goes_on:
-            text, rest = split_open(whole.text)
+            text, rest = split_open(whole.text, utterance.pause >= self.segmenter.SHORT_PAUSE)
             whole, self._open = Heard(text, whole.language), Heard(rest, whole.language)
         return whole
 

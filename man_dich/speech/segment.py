@@ -38,7 +38,7 @@ class Vad:
 class Utterance:
     audio: np.ndarray
     ended: float  # giây tính từ lúc bắt đầu nghe, lúc tiếng nói vừa dứt
-    cut: bool = False  # cắt vì câu đã dài, người nói có thể vẫn đang nói dở ý
+    pause: float  # người nói đã nghỉ bao lâu ở chỗ cắt; 0 là bị cắt khi đang nói
 
     @property
     def seconds(self) -> float:
@@ -92,7 +92,7 @@ class Segmenter:
         return done
 
     def finish(self) -> list[Utterance]:
-        found = self._cut(len(self._frames)) if self._frames else None
+        found = self._cut(len(self._frames), self.PAUSE) if self._frames else None
         return [found] if found else []
 
     def _feed_frame(self, frame) -> Utterance | None:
@@ -109,13 +109,11 @@ class Segmenter:
         self._frames.append(frame)
         self._scores.append(score)
         length, quiet = self._seconds(len(self._frames)), self._seconds(self._quiet())
-        if quiet >= self.PAUSE:
-            return self._cut(len(self._frames))
-        if quiet >= self.SHORT_PAUSE and length >= self.LONG:
-            return self._cut(len(self._frames), True)
+        if quiet >= self.PAUSE or quiet >= self.SHORT_PAUSE and length >= self.LONG:
+            return self._cut(len(self._frames), quiet)
         if length >= self.LIMIT:
             recent = self._scores[-round(self.LOOK_BACK * RATE / FRAME):]
-            return self._cut(len(self._scores) - int(np.argmin(recent[::-1])), True)
+            return self._cut(len(self._scores) - int(np.argmin(recent[::-1])), 0.0)
         return None
 
     @staticmethod
@@ -131,7 +129,7 @@ class Segmenter:
             n += 1
         return n
 
-    def _cut(self, end: int, cut: bool = False) -> Utterance | None:
+    def _cut(self, end: int, pause: float) -> Utterance | None:
         frames, scores = self._frames[:end], self._scores[:end]
         left, left_scores = self._frames[end:], self._scores[end:]
         spoken = [i for i, s in enumerate(scores) if s >= self.KEEP]
@@ -144,4 +142,4 @@ class Segmenter:
         if self._seconds(len(spoken)) < self.MIN_SPEECH:
             return None
         keep = spoken[-1] + 1 + round(self.TAIL * RATE / FRAME)
-        return Utterance(np.concatenate(frames[:keep]), ended, cut)
+        return Utterance(np.concatenate(frames[:keep]), ended, pause)
