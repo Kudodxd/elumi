@@ -38,6 +38,7 @@ class Vad:
 class Utterance:
     audio: np.ndarray
     ended: float  # giây tính từ lúc bắt đầu nghe, lúc tiếng nói vừa dứt
+    cut: bool = False  # cắt vì câu đã dài, người nói có thể vẫn đang nói dở ý
 
     @property
     def seconds(self) -> float:
@@ -55,7 +56,8 @@ class Segmenter:
     START, KEEP = 0.5, 0.35    # ngưỡng bắt đầu nói, ngưỡng còn đang nói
     PAUSE = 0.45               # nghỉ chừng này giây là hết câu
     SHORT_PAUSE = 0.2          # khi câu đã dài hơn LONG
-    LONG, LIMIT = 7.0, 12.0
+    LONG, LIMIT = 5.0, 9.0
+    LOOK_BACK = 2.0            # tìm chỗ cắt trong chừng này giây cuối
     PAD = 0.25                 # lấy thêm trước tiếng đầu tiên, khỏi mất phụ âm đầu
     TAIL = 0.15                # giữ lại sau tiếng cuối cùng
     MIN_SPEECH = 0.2           # ngắn hơn là tiếng động
@@ -107,11 +109,13 @@ class Segmenter:
         self._frames.append(frame)
         self._scores.append(score)
         length, quiet = self._seconds(len(self._frames)), self._seconds(self._quiet())
-        if quiet >= (self.SHORT_PAUSE if length >= self.LONG else self.PAUSE):
+        if quiet >= self.PAUSE:
             return self._cut(len(self._frames))
+        if quiet >= self.SHORT_PAUSE and length >= self.LONG:
+            return self._cut(len(self._frames), True)
         if length >= self.LIMIT:
-            recent = self._scores[-round(3 * RATE / FRAME):]
-            return self._cut(len(self._scores) - len(recent) + int(np.argmin(recent)) + 1)
+            recent = self._scores[-round(self.LOOK_BACK * RATE / FRAME):]
+            return self._cut(len(self._scores) - int(np.argmin(recent[::-1])), True)
         return None
 
     @staticmethod
@@ -127,7 +131,7 @@ class Segmenter:
             n += 1
         return n
 
-    def _cut(self, end: int) -> Utterance | None:
+    def _cut(self, end: int, cut: bool = False) -> Utterance | None:
         frames, scores = self._frames[:end], self._scores[:end]
         left, left_scores = self._frames[end:], self._scores[end:]
         spoken = [i for i, s in enumerate(scores) if s >= self.KEEP]
@@ -140,4 +144,4 @@ class Segmenter:
         if self._seconds(len(spoken)) < self.MIN_SPEECH:
             return None
         keep = spoken[-1] + 1 + round(self.TAIL * RATE / FRAME)
-        return Utterance(np.concatenate(frames[:keep]), ended)
+        return Utterance(np.concatenate(frames[:keep]), ended, cut)

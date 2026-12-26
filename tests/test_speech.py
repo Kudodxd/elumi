@@ -17,7 +17,7 @@ from man_dich.overlay import SpeechOverlay
 from man_dich.speech.asr import FILES, TAG, Heard, SpeechError, SpeechModel, build_prompt, parse, squeeze
 from man_dich.speech.audio import Steady, SystemAudio
 from man_dich.speech.segment import FRAME, RATE, Segmenter
-from man_dich.speech.session import SpeechSession, settled
+from man_dich.speech.session import SpeechSession, settled, split_open
 from man_dich.translators import TranslateError
 
 
@@ -46,14 +46,15 @@ def test_pause_ends_a_sentence_and_keeps_the_first_sound():
 
 def test_short_breath_does_not_split_but_long_speech_needs_only_a_breath():
     s = Segmenter(loud_is_speech)
-    assert s.feed(talk((3, 0.9), (0.3, 0), (2, 0.9))) == [] and s.speaking
-    assert len(s.feed(talk((3, 0.9), (0.3, 0)))) == 1
+    assert s.feed(talk((3, 0.9), (0.3, 0), (1, 0.9))) == [] and s.speaking
+    done = s.feed(talk((2, 0.9), (0.3, 0)))
+    assert len(done) == 1 and done[0].cut  # có thể người ta vẫn đang nói dở ý
 
 
 def test_endless_speech_is_cut_at_its_quietest_point():
     s = Segmenter(loud_is_speech)
-    done = s.feed(talk((10.5, 0.9), (0.1, 0.4), (4, 0.9)))
-    assert len(done) == 1 and 10.4 < done[0].seconds < 10.8
+    done = s.feed(talk((7.5, 0.9), (0.1, 0.4), (4, 0.9)))
+    assert len(done) == 1 and done[0].cut and 7.4 < done[0].seconds < 7.8
     left = s.current()
     assert s.speaking and 3.7 < len(left) / RATE < 4.2  # phần sau chỗ cắt thuộc về câu kế tiếp
 
@@ -105,6 +106,18 @@ def test_only_text_heard_twice_is_translated_early():
     assert settled("It costs 3.5", "It costs 3.5 dollars") == ""
     assert settled("Yes. It is 3.5", "Yes. It is 3.5 dollars") == "Yes."
     assert settled("", "你好。") == ""
+
+
+@pytest.mark.parametrize("text,head,tail", [
+    ("让更多人享受科技，所以我们想要规划一个五G。", "让更多人享受科技，", "所以我们想要规划一个五G"),
+    ("Climate change is real. When it is warming twice as fast as it is.", "Climate change is real.",
+     "When it is warming twice as fast as it is"),
+    ("我们想要规划一个五G。", "我们想要规划一个五G。", ""),       # không có chỗ tách
+    ("好，我们想要规划一个五G的新技术。", "好，我们想要规划一个五G的新技术。", ""),  # tách ra thì còn quá ít
+    ("It costs 3.5 dollars", "It costs 3.5 dollars", ""),
+])
+def test_unfinished_thought_is_kept_for_the_next_sentence(text, head, tail):
+    assert split_open(text) == (head, tail)
 
 
 # Nghe tiếng của máy
@@ -241,6 +254,61 @@ def test_long_sentence_appears_and_is_translated_while_still_speaking(qapp, list
     assert early and early[0][1] in ("[vi] đoạn 1,", "[vi] đoạn 1, đoạn 2,")
     assert any(not x[2] for x in s.heard_log) and {x[0] for x in s.heard_log} == {1}
     assert any(c[3] for c in s.model.calls) and not s.model.calls[0][3]
+    texts = [c[0] for c in s.translator.calls]
+    assert len(texts) == len(set(texts))  # phần đã dịch rồi thì không dịch lại
+
+
+class Script(FakeModel):
+    """Mỗi câu nói xong đọc ra một dòng của kịch bản; câu đang nói dở thì chưa ra chữ nào."""
+
+    def __init__(self, *lines):
+        super().__init__()
+        self.lines = list(lines)
+
+    def transcribe(self, audio, language="", hint="", before=None, stop=lambda: False):
+        self.gate.wait(5)
+        return Heard(self.lines.pop(0), "Chinese") if self.lines else Heard()
+
+
+def finals(log):
+    return [x[:2] for x in log if x[2]]
+
+
+def test_thought_cut_in_the_middle_is_translated_with_the_next_sentence(qapp, listen, monkeypatch):
+    monkeypatch.setattr(SpeechSession, "FIRST", 99)
+    model, tr = Script("享受科技，我们想规划五G。", "的新技术。"), FakeTranslator()
+    model.gate.clear()
+    s = listen(FakeAudio((6, 0.9), (0.3, 0), (3, 0.9), (1, 0)), model, tr)
+    assert wait_until(qapp, lambda: s._done == 2, 5)
+    model.gate.set()
+    assert wait_until(qapp, lambda: len(finals(s.out)) == 2, 5)
+    assert finals(s.heard_log) == [(1, "享受科技，"), (2, "我们想规划五G的新技术。")]
+    assert [c[0] for c in tr.calls] == ["享受科技，", "我们想规划五G的新技术。"]
+
+
+def test_unfinished_thought_is_not_lost_when_only_noise_follows(qapp, listen, monkeypatch):
+    monkeypatch.setattr(SpeechSession, "FIRST", 99)
+    model = Script("你好你好你好，再见。")
+    model.gate.clear()
+    s = listen(FakeAudio((6, 0.9), (0.3, 0), (0.1, 0.9), (1, 0)), model, FakeTranslator())
+    assert wait_until(qapp, lambda: s._done == 2, 5)
+    model.gate.set()
+    assert wait_until(qapp, lambda: len(finals(s.out)) == 2, 5)
+    assert finals(s.heard_log) == [(1, "你好你好你好，"), (2, "再见")]
+
+
+def test_complete_sentence_is_shown_whole_when_nobody_goes_on(qapp, listen, monkeypatch):
+    monkeypatch.setattr(SpeechSession, "FIRST", 99)
+    s = listen(FakeAudio((6, 0.9), (1, 0)), Script("你好你好你好，再见。"), FakeTranslator())
+    assert wait_until(qapp, lambda: finals(s.heard_log) == [(1, "你好你好你好，再见。")], 5)
+
+
+def test_noise_clears_what_was_shown_and_fillers_are_not_translated(qapp, listen):
+    tr = FakeTranslator()
+    s = listen(FakeAudio((1, 0.9), (1, 0)), Script("呃", "呃。"), tr)
+    assert wait_until(qapp, lambda: finals(s.heard_log) == [(1, "")], 5)
+    wait_until(qapp, lambda: False, 0.2)
+    assert tr.calls == []
 
 
 def test_finished_sentences_wait_their_turn_instead_of_being_lost(qapp, listen):

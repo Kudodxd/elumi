@@ -3,6 +3,7 @@
     .venv/bin/python benchmark/speech.py TEN_LUOT [--clips en-phim,kiem-ja] [--language Chinese] [--again]
 
 --again: chép lại đúng các câu đó bằng Qwen3-ASR và Whisper lúc máy rảnh để so hai model.
+"whisper-gon" là Whisper chỉ xử lý phần có tiếng, thay vì luôn xử lý đủ 30 giây.
 Loa của máy được tắt tiếng trong lúc đo rồi trả lại như cũ; thêm --loud để nghe thấy.
 Tính theo chữ (CER) với tiếng Trung, Nhật, Quảng Đông, Thái; theo từ (WER) với tiếng khác. Phụ đề
 không phải lúc nào cũng khớp từng chữ với lời nói, nên tỉ lệ sai gồm cả chỗ khác nhau đó.
@@ -165,7 +166,7 @@ def report(clip, truth, result, again) -> dict:
     kind = "CER" if clip["lang"] in BY_CHARACTER else "WER"
     print(f"\n## {clip['id']} ({clip['lang']})\nTiếng to nhất {result['loudest']:.3f}, {d['câu']} câu, bộ nhớ cao nhất "
           f"{result['memory'] / 1e9:.1f} GB, CPU {result['cpu'] / result['wall']:.0%}, "
-          f"{d['câu có bản dịch sớm']} câu có bản dịch sớm")
+          f"{d['câu có bản dịch sớm']} câu có bản dịch sớm, {len(d['dịch xong'])} câu có bản dịch cả câu")
     for key in ("chữ đầu tiên", "chép xong", "dịch xong", "một lần chép dở"):
         print(f"{key}: {pair(d[key])} giây (p50 / p95)")
     scores = {}
@@ -207,7 +208,7 @@ def main():
             volume(was_muted)
             heard = any(e[1] == "final" for e in result["events"])
             again = {model: app.ask("again", wait=300, model=model, language=args.language)["results"]
-                     for model in ("qwen", "whisper") if args.again and heard}
+                     for model in ("qwen", "whisper", "whisper-gon") if args.again and heard}
             reports.append(report(clip, truth, result, again))
     finally:
         volume(was_muted)

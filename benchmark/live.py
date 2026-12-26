@@ -209,7 +209,10 @@ class Bench:
 
         def work():
             try:
-                results = list((whisper if cmd["model"] == "whisper" else self.qwen)(spoken, cmd["language"]))
+                if cmd["model"] == "qwen":
+                    results = list(self.qwen(spoken, cmd["language"]))
+                else:
+                    results = list(whisper(spoken, cmd["language"], cmd["model"] == "whisper-gon"))
                 self.id = me
                 self.reply(results=results)
             except Exception as e:
@@ -229,11 +232,11 @@ class Bench:
         model.unload()
 
 
-def whisper(spoken, language):
+def whisper(spoken, language, short):
     """Whisper chạy ở môi trường Python riêng; tiếng đi qua ống dẫn, không ghi ra file."""
     python = DATA / "whisper-venv" / "bin" / "python"
-    p = subprocess.Popen([str(python), str(HERE / "whisper.py"), language], stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen([str(python), str(HERE / "whisper.py"), language, "gon" if short else ""],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         for i, audio in enumerate([spoken[0], *spoken]):
             p.stdin.write(struct.pack("<I", len(audio)) + audio.tobytes())
