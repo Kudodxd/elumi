@@ -194,8 +194,9 @@ def test_dragging_the_original_line_moves_the_frame_instead(qapp, speaking):
 
 
 def test_line_stands_still_while_the_mouse_is_on_a_word(qapp, simple_words, monkeypatch):
-    monkeypatch.setattr(SpeechOverlay, "HOLD", 300)
-    monkeypatch.setattr(SpeechOverlay, "reading_time", staticmethod(lambda text: -1900))
+    # Câu tự tắt sau 0,5 giây, trong lúc chuột còn giữ nó 0,9 giây
+    monkeypatch.setattr(SpeechOverlay, "HOLD", 900)
+    monkeypatch.setattr(SpeechOverlay, "reading_time", staticmethod(lambda text: -1500))
     o = SpeechOverlay(SCREEN, Settings())
     o.show()
     o.show_source(1, "going to the library now", True)
@@ -204,8 +205,8 @@ def test_line_stands_still_while_the_mouse_is_on_a_word(qapp, simple_words, monk
     assert o._hold_timer.isActive()
     o.show_source(2, "next one", False)
     o.show_speech(2, "câu sau", False)
-    wait_until(qapp, lambda: False, 0.15)
-    assert o.source.text() == "going to the library now"
+    wait_until(qapp, lambda: False, 0.6)
+    assert o.source.text() == "going to the library now" and not o.source.isHidden()
     assert wait_until(qapp, lambda: o.source.text() == "next one", 2)  # chuột đứng yên thì chạy tiếp
     assert o.label.text() == "câu sau" and not o.source.isHidden()
     o.close()
