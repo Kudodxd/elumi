@@ -50,6 +50,34 @@ public struct Bitmap: Sendable {
     }
 }
 
+extension Bitmap {
+    /// Xoay ảnh `quarters` lần 90° theo chiều kim đồng hồ.
+    func turned(_ quarters: Int) -> Bitmap {
+        if quarters == 0 { return self }
+        let (w, h) = quarters == 2 ? (width, height) : (height, width)
+        var out = [UInt8](repeating: 0, count: data.count)
+        for y in 0..<h {
+            for x in 0..<w {
+                let (fx, fy) = quarters == 1 ? (y, height - 1 - x) : quarters == 2 ? (width - 1 - x, height - 1 - y) : (width - 1 - y, x)
+                let (from, to) = ((fy * width + fx) * 3, (y * w + x) * 3)
+                (out[to], out[to + 1], out[to + 2]) = (data[from], data[from + 1], data[from + 2])
+            }
+        }
+        return Bitmap(width: w, height: h, data: out)
+    }
+
+    /// Khung `b` nằm ở đâu sau khi xoay ảnh như trên.
+    func turned(_ b: Box, _ quarters: Int) -> Box {
+        let (w, h) = (Double(width), Double(height))
+        return switch quarters {
+        case 1: Box(h - b.y1, b.x0, h - b.y0, b.x1)
+        case 2: Box(w - b.x1, h - b.y1, w - b.x0, h - b.y0)
+        case 3: Box(b.y0, w - b.x1, b.y1, w - b.x0)
+        default: b
+        }
+    }
+}
+
 public struct OcrError: Error, CustomStringConvertible {
     public let description: String
 }
@@ -91,6 +119,22 @@ public final class Ocr {
             let (text, score) = try recognize(image, area)
             return score >= minScore && text.unicodeScalars.contains(where: isAlnum) ? Line(text, box, score) : nil
         }
+    }
+
+    /// Phải xoay ảnh thêm mấy lần 90° theo chiều kim đồng hồ thì chữ đứng thẳng: đọc thử các khung chữ to nhất ở cả
+    /// bốn hướng, lấy hướng đọc được nhiều chữ chắc chắn nhất. nil nếu ít chữ quá, không đủ để biết.
+    public func turnsToUpright(_ image: Bitmap) throws -> Int? {
+        let boxes = try detect(image).sorted { ($0.x1 - $0.x0) * $0.height > ($1.x1 - $1.x0) * $1.height }.prefix(8)
+        if boxes.isEmpty { return nil }
+        let points = try (0..<4).map { quarters in
+            let picture = image.turned(quarters)
+            return try boxes.map { image.turned($0, quarters) }.filter { $0.x1 - $0.x0 > 1.5 * $0.height }.reduce(0.0) { sum, box in
+                let (text, score) = try recognize(picture, padded(box, [], picture))
+                return score >= 0.8 ? sum + score * Double(text.unicodeScalars.filter(isAlnum).count) : sum
+            }
+        }
+        let order = points.indices.sorted { points[$0] > points[$1] }
+        return points[order[0]] >= 3 && points[order[0]] > 1.5 * points[order[1]] ? order[0] : nil
     }
 
     private func isOwn(_ c: (blue: Int, green: Int, red: Int)) -> Bool {

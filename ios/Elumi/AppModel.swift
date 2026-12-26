@@ -99,7 +99,6 @@ final class AppModel {
             }
         })
         capture?.start()
-        pip.onPause = { [weak self] in self?.pause($0) }
         if engine == .local { Task { _ = try? await local.translate("Hello.") } }  // mở model trước câu đầu tiên
         load = Task { await noteLoad() }
         journal.add("bắt đầu: \(mode.rawValue), dịch bằng \(engine.rawValue), vùng \(area.map(NSCoder.string) ?? "tự tìm")")
@@ -112,7 +111,6 @@ final class AppModel {
         (capture, reader, listener) = (nil, nil, nil)
         (running, waiting, captions, recent) = (false, [], [], [])
         (paused, closed.on) = (false, false)
-        pip.paused(false)
         number += 1
         first = number  // bản dịch của lần chạy trước về muộn thì bỏ
         hiding?.cancel()
@@ -140,7 +138,6 @@ final class AppModel {
     func pause(_ on: Bool) {
         guard running else { return }
         (paused, closed.on) = (on, on)
-        pip.paused(on)
         (waiting, captions) = ([], [])
         status = on ? "Đang tạm dừng." : "Đang ghi màn hình"
         if on { pip.show(top: "", main: "Đang tạm dừng") } else { draw() }

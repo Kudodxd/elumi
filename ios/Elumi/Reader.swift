@@ -34,17 +34,48 @@ final class Reader {
 
     func stop() { task?.cancel() }
 
+    /// Elumi có đang ở nền không, có che kín màn hình không, và màn hình đang xoay hướng nào (chỉ đúng khi không ở nền).
+    @MainActor private static func window() -> (away: Bool, covering: Bool, turned: CGImagePropertyOrientation) {
+        let away = UIApplication.shared.applicationState == .background
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return (away, false, .up) }
+        let covering = !away && scene.effectiveGeometry.coordinateSpace.bounds.width > scene.screen.bounds.width * 0.9
+        return switch scene.effectiveGeometry.interfaceOrientation {
+        case .landscapeRight: (away, covering, .left)
+        case .landscapeLeft: (away, covering, .right)
+        case .portraitUpsideDown: (away, covering, .down)
+        default: (away, covering, .up)
+        }
+    }
+
     private func run(_ ocr: Ocr, _ onText: (String) -> Void, _ onNote: (String) -> Void) async throws {
         let clock = ContinuousClock()
         var tracker = SubtitleTracker(), style = SubtitleStyle()
         let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
         var finder = VideoArea(), looked = clock.now - .seconds(1), top = 0.5
-        var area = CGRect.null, seen: [Int] = [], text = "", sure = false, any = false
+        var area = CGRect.null, seen: [Int] = [], text = "", sure = false, clear = false, any = false
         var pictured = clock.now - .seconds(60), quiet = clock.now, reported = clock.now, reads = 0, spent = 0.0, described = ""
+        var turned = CGImagePropertyOrientation.up, good = clock.now  // good: lần cuối đọc được chữ chắc chắn, hoặc vừa xem lại hướng
         while true {
             try Task.checkCancellation()
             let started = clock.now
-            let (frame, wanted) = lock.withLock { defer { newest = nil }; return (newest, self.area) }
+            let (taken, wanted) = lock.withLock { defer { newest = nil }; return (newest, self.area) }
+            var frame = taken
+            let app = await MainActor.run { Self.window() }
+            if frame != nil, frame!.turned == nil {
+                // Elumi đang hiện thì cửa sổ của nó biết hướng. Ở nền thì giữ hướng cuối, và tự xem lại khi lâu không đọc ra chữ.
+                var now = app.away ? turned : app.turned
+                if app.away && started - good > .seconds(4) {
+                    good = started
+                    frame!.turned = turned
+                    if let small = frame!.bitmap(whole, step: 3), let more = try ocr.turnsToUpright(small) {
+                        now = Frame.turns[(Frame.turns.firstIndex(of: turned)! + more) % 4]
+                        if more == 0 { good = started + .seconds(8) }  // hướng đúng rồi, chỉ là đang không có phụ đề
+                    }
+                }
+                if now != turned { (turned, finder, area) = (now, .init(), .null) }
+                frame!.turned = turned
+            }
+            if app.covering { (frame, seen, text) = (nil, [], "") }  // cả màn hình là Elumi, không có phụ đề nào để đọc
             if wanted == nil, started - looked > .milliseconds(230), let small = frame?.bitmap(whole, step: 8) {
                 let before = finder.box
                 finder.feed(small.data, width: small.width, height: small.height, own: Ocr.ownBackground)
@@ -57,13 +88,12 @@ final class Reader {
             if place != area { (area, tracker, style, seen, text, any) = (place, .init(), .init(), [], "", false) }
             if let frame {
                 any = true
-                let what = "\(frame.width)x\(frame.height) \(frame.format) xoay \(frame.turned.rawValue)"
+                let what = "\(frame.width)x\(frame.height) \(frame.format) xoay \(frame.turned!.rawValue)"
                 if what != described { onNote("khung hình \(what)") }
                 described = what
                 if started - pictured > .seconds(2), let picture = frame.bitmap(whole) {
                     pictured = started
-                    let away = await MainActor.run { UIApplication.shared.applicationState == .background }
-                    lock.withLock { pictures = (away ? picture : pictures.outside, picture) }
+                    lock.withLock { pictures = (app.away ? picture : pictures.outside, picture) }
                 }
                 if let image = frame.bitmap(area) {
                     let now = image.signature
@@ -74,9 +104,11 @@ final class Reader {
                         })
                         (seen, text) = (now, linesToText(lines))
                         sure = looksComplete(text) && lines.allSatisfy { $0.score >= 0.95 }
+                        clear = lines.contains { $0.score >= 0.9 && $0.text.count > 1 && $0.box.x1 - $0.box.x0 > 1.5 * $0.box.height }
                         reads += 1
                         spent += (clock.now - started) / .seconds(1)
                     }
+                    if clear { good = started }
                 }
             }
             let new = any ? tracker.feed(text, sure: sure) : nil
