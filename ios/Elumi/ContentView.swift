@@ -93,6 +93,7 @@ struct ContentView: View {
             .pickerStyle(.segmented).disabled(model.running)
             if model.mode == .listen {
                 Picker("Tiếng trong video", selection: $model.language) {
+                    Text("Tự nhận ra").tag("")
                     ForEach(Listener.languages, id: \.0) { Text("Tiếng \($0.1)").tag($0.0) }
                 }
                 .pickerStyle(.segmented).disabled(model.running)

@@ -49,11 +49,12 @@ struct SelfTest {
         while UIApplication.shared.applicationState != .background { try? await Task.sleep(for: .milliseconds(500)) }
         try? await Task.sleep(for: .seconds(3))
         let picture = Self.subtitle(Self.lines[1].1)!, texts = Self.lines.map(\.1)
-        for (threads, mapped, urgent) in [(4, true, false), (4, false, false), (4, false, true), (3, false, true), (2, false, true), (2, false, false), (4, true, true)] {
+        for (kind, threads, mapped, reading) in [("TQ1_0", 2, true, true), ("TQ2_0", 2, true, true), ("TQ1_0", 2, false, true), ("TQ2_0", 2, false, true),
+                                                 ("TQ1_0", 4, true, true), ("TQ1_0", 2, true, false), ("TQ2_0", 2, true, false)] {
             let before = cpuSeconds(), pages = pagesRead(), start = ContinuousClock.now
             let result = await Task.detached(priority: .userInitiated) { () -> String in
                 let reader = Task.detached(priority: .userInitiated) { () -> String in
-                    guard let ocr = try? Ocr(folder: Bundle.main.resourceURL!) else { return "không" }
+                    guard reading, let ocr = try? Ocr(folder: Bundle.main.resourceURL!) else { return "không" }
                     var count = 0, spent = 0.0
                     while !Task.isCancelled {
                         let start = ContinuousClock.now
@@ -66,56 +67,31 @@ struct SelfTest {
                 }
                 var times: [String] = []
                 do {
-                    let model = try LocalModel(path: LocalTranslator.file.path, threads: threads, mapped: mapped, urgent: urgent)
+                    let model = try LocalModel(path: URL.documentsDirectory.appending(path: "Hy-MT3-1.8B-\(kind).gguf").path, threads: threads, mapped: mapped, urgent: true)
                     for text in ["Hello."] + texts {  // câu đầu chỉ để mở model
                         let start = ContinuousClock.now
                         let done = try model.translate(text, stop: { ContinuousClock.now - start > .seconds(15) })
-                        times.append(String(format: "%.0f", (ContinuousClock.now - start) / .milliseconds(1)) + (done == nil ? " (chưa xong)" : ""))
+                        times.append(String(format: "%.0f", (ContinuousClock.now - start) / .milliseconds(1)) + (done.map { " [\($0)]" } ?? " (chưa xong)"))
                         if done == nil { break }
                     }
                 } catch { times.append("LỖI \(error)") }
                 reader.cancel()
                 return times.joined(separator: " ") + " ms; đọc chữ " + (await reader.value)
             }.value
-            note(String(format: "%d luồng%@%@: %@; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", threads, mapped ? ", ánh xạ file" : ", chép vào RAM", urgent ? ", ưu tiên cao" : "",
+            note(String(format: "%@, %d luồng, %@: %@; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", kind, threads, mapped ? "ánh xạ file" : "chép vào RAM",
                         result, (cpuSeconds() - before) / seconds(start) * 100, pagesRead() - pages))
         }
         player.stop()
         note("XONG")
     }
 
-    /// Nghe thử mỗi giọng lần lượt bằng cả bốn ngôn ngữ, xem độ tin cậy có chỉ ra đúng ngôn ngữ không. Tham số `do-tieng`.
+    /// Bốn giọng nói bốn thứ tiếng nối nhau, xem chế độ tự nhận ra có đổi theo kịp không. Tham số `do-tieng`.
     func languages() async {
-        note("BẮT ĐẦU đoán ngôn ngữ")
-        for (voice, text) in Self.spoken {
-            let sounds = await Self.speak(text, voice)
-            for length in [3.0, 6.0] {
-                var part: [AVAudioPCMBuffer] = [], total = 0.0
-                for sound in sounds where total < length {
-                    part.append(sound)
-                    total += Double(sound.frameLength) / sound.format.sampleRate
-                }
-                for (code, _) in Listener.languages { await tryHearing(part, code, "giọng \(voice) \(Int(length)) giây") }
-            }
-        }
-        // iPad không cho bốn bộ nghe cùng lúc: xem một bộ đang nghe thật thì còn nghe thử thêm được mấy bộ.
-        let live = Listener(locale: "en-US"), sounds = await Self.speak(Self.spoken[1].1, "ja-JP")
-        live.start(onHeard: { _ in }, onNote: { _ in })
-        try? await Task.sleep(for: .seconds(3))
-        await tryHearing(sounds, "ja-JP", "đang có 1 bộ, thêm 1")
-        async let one: Void = tryHearing(sounds, "ja-JP", "đang có 1 bộ, thêm 2")
-        async let two: Void = tryHearing(sounds, "zh-CN", "đang có 1 bộ, thêm 2")
-        _ = await (one, two)
-        live.stop()
+        note("BẮT ĐẦU tự nhận ra tiếng")
+        var sounds: [AVAudioPCMBuffer] = []
+        for (voice, text) in Self.spoken { sounds += await Self.speak(text, voice) }
+        await listen("", sounds)
         note("XONG")
-    }
-
-    private func tryHearing(_ sound: [AVAudioPCMBuffer], _ code: String, _ what: String) async {
-        let start = ContinuousClock.now
-        do {
-            let (text, sure) = try await Listener.hear(sound, in: code)
-            note(String(format: "%@, nghe bằng %@: tin %.2f, %.0f ms: %@", what, code, sure, seconds(start) * 1000, text))
-        } catch { note("\(what), nghe bằng \(code): LỖI \(error)") }
     }
 
     private func note(_ text: String) { model.journal.add("THỬ " + text) }
@@ -209,6 +185,10 @@ struct SelfTest {
         note("nghe \(locale): SpeechTranscriber \(SpeechTranscriber.isAvailable ? "có" : "KHÔNG"), ngôn ngữ \(known?.identifier ?? "không có")")
         let sounds = await Self.speak(text, locale)
         guard !sounds.isEmpty else { return note("nghe \(locale): không có giọng đọc") }
+        await listen(locale, sounds)
+    }
+
+    private func listen(_ locale: String, _ sounds: [AVAudioPCMBuffer]) async {
         let listener = Listener(locale: locale), started = ContinuousClock.now
         let (ready, isReady) = AsyncStream.makeStream(of: Bool.self)
         listener.start(onHeard: { heard in
@@ -217,7 +197,7 @@ struct SelfTest {
             }
         }, onNote: { text in
             Task { @MainActor in note(text) }
-            if text == "đang nghe" || text.hasPrefix("LỖI") { isReady.yield(text == "đang nghe") }
+            if text.hasPrefix("đang nghe") || text.hasPrefix("LỖI") { isReady.yield(!text.hasPrefix("LỖI")) }
         })
         for await fine in ready {
             guard fine else { return }

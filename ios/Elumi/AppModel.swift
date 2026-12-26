@@ -25,7 +25,7 @@ final class AppModel {
     var mode = Mode(rawValue: saved.string(forKey: "mode") ?? "") ?? .read { didSet { saved.set(mode.rawValue, forKey: "mode") } }
     var engine = Translator(rawValue: saved.string(forKey: "engine") ?? "")
         ?? (FileManager.default.fileExists(atPath: LocalTranslator.file.path) ? .local : .apple) { didSet { saved.set(engine.rawValue, forKey: "engine") } }
-    var language = saved.string(forKey: "language") ?? "en-US" { didSet { saved.set(language, forKey: "language") } }
+    var language = saved.string(forKey: "language") ?? "" { didSet { saved.set(language, forKey: "language") } }
     var show = Show(rawValue: saved.string(forKey: "show") ?? "") ?? .both { didSet { saved.set(show.rawValue, forKey: "show") } }
     var fontSize = saved.object(forKey: "fontSize") as? Double ?? 34 { didSet { saved.set(fontSize, forKey: "fontSize") } }
     /// Bảng tên, mỗi dòng một tên: “白月 = Bạch Nguyệt”. Chỉ Hy-MT3 dùng được, như bản Mac.
@@ -83,7 +83,7 @@ final class AppModel {
             let new = Listener(locale: language)
             new.start(onHeard: { heard in Task { @MainActor in self.hear(heard) } }, onNote: { text in
                 note(text)
-                if ["LỖI", "đang", "đã tải"].contains(where: text.hasPrefix) || text.contains("KHÔNG CÓ TIẾNG") { Task { @MainActor in self.status = text } }
+                if ["LỖI", "đang", "đã tải", "đã nhận ra"].contains(where: text.hasPrefix) || text.contains("KHÔNG CÓ TIẾNG") { Task { @MainActor in self.status = text } }
             })
             listener = new
         }

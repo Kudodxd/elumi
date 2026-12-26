@@ -152,6 +152,20 @@ private final class Screen {
     #expect(screen.found(page.x, page.y))
 }
 
+@Test func guessingTheSpokenLanguage() {
+    // Đo trên iPad Air 4: mỗi giọng được bốn bộ nghe (Anh, Nhật, Trung, Hàn) nghe thử.
+    let codes = ["en-US", "ja-JP", "zh-CN", "ko-KR"]
+    func guess(_ heard: [(Double, String)]) -> String? { spokenLanguage(zip(codes, heard).map { Trial(code: $0, text: $1.1, sure: $1.0) }) }
+    #expect(guess([(0.83, "Good morning, everyone. Today we are"), (0.69, "Good Morning everyone today we are goingo tal"),
+                   (0.87, "Good morning everone today we are going to talk abo"), (0.74, "Good morning eveyne oday we are going aka.")]) == "en-US")
+    #expect(guess([(0.93, "It was founded more than 200."), (0.76, "goingo tーク about the histry of the City"), (0.84, "talk about the hitry"), (0.59, "sty of th t t s")]) == "en-US")
+    #expect(guess([(0, ""), (0.95, "おはようございます。今日は街の歴史。"), (0.53, "我います"), (0, "")]) == "ja-JP")
+    #expect(guess([(0.14, "Oh, ha yogo, zaimas."), (0.91, "おはようございます。今日は町の歴史についてお話しします。"), (0.75, "おいます今は街のにいてお話しますこの街は 20"), (0.55, "おこ20")]) == "ja-JP")
+    #expect(guess([(0.26, "Jian Zhao, Xin Tian woman light hand."), (0, ""), (0.98, "大家早上好 ，今天我们来谈谈。"), (0.68, "天")]) == "zh-CN")
+    #expect(guess([(0, ""), (0, ""), (0, ""), (0.94, "여러분 안녕하세요. 오늘은 이 도시의 역사에")]) == "ko-KR")
+    #expect(guess([(0, ""), (0, ""), (0, ""), (0, "")]) == nil && guess([(0.4, "Hm"), (0, ""), (0, ""), (0, "")]) == nil)
+}
+
 @Test func titleLitByTheVideo() {
     // YouTube nền tối hắt màu của phim xuống tiêu đề ngay dưới video.
     let screen = Screen()
