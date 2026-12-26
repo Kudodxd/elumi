@@ -16,6 +16,7 @@ class SystemAudio:
     START_TIMEOUT = 10.0
     CHECK = 1.0  # cứ chừng này giây xem người dùng có đổi loa không
     RETRIES = 5
+    BUFFER = 2   # giây tiếng Windows giữ hộ khi app chưa kịp lấy
 
     def __init__(self):
         self._thread = None
@@ -38,6 +39,10 @@ class SystemAudio:
 
             ole32 = ctypes.WinDLL("ole32")
             ole32.CoInitializeEx(None, 0)  # mỗi luồng dùng WASAPI phải tự mở COM
+            # Model đang chạy hết CPU thì luồng này vẫn phải kịp lấy tiếng, không thì mất chữ
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentThread.restype = ctypes.c_void_p
+            kernel32.SetThreadPriority(ctypes.c_void_p(kernel32.GetCurrentThread()), 15)
             try:
                 self._keep_listening(soundcard)
             finally:
@@ -61,7 +66,7 @@ class SystemAudio:
         """Nghe một loa tới khi người dùng đổi sang loa khác."""
         speaker = soundcard.default_speaker().id
         microphone = soundcard.get_microphone(speaker, include_loopback=True)
-        with microphone.recorder(samplerate=RATE, blocksize=RATE // 2) as recorder:
+        with microphone.recorder(samplerate=RATE, blocksize=RATE * self.BUFFER) as recorder:
             self._ready.set()
             checked = time.monotonic()
             while not self._stop.is_set():
