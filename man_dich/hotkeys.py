@@ -6,6 +6,7 @@ hợp đã đăng ký, app không thấy phím nào khác.
 import ctypes
 import ctypes.util
 
+PREFIX = "⌃⌥"
 CONTROL, OPTION = 0x1000, 0x0800
 KEYS = {"D": 2, "P": 35, "R": 15, "V": 9}  # mã phím theo vị trí trên bàn phím
 _KEYBOARD, _PRESSED = int.from_bytes(b"keyb", "big"), 5

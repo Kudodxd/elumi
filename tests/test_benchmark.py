@@ -36,6 +36,7 @@ def test_chrf_known_values():
 
 
 def test_speech_errors_are_counted_per_line_and_ignore_talk_outside_the_truth():
+    pytest.importorskip("Quartz")  # bộ chấm điểm chỉ chạy trên macOS
     from speech import score
 
     zh = score(["你好吗？", "我辞职", "再见"], ["前面，你好马", "我要辞职。再见后面"], "zh")

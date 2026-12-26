@@ -1,3 +1,4 @@
+import sys
 import threading
 
 import numpy as np
@@ -57,6 +58,7 @@ def make(qapp):
         c.shutdown()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="thanh menu của macOS")
 def test_tray_icon_is_drawn_from_the_logo_at_retina_size(qapp):
     icon = tray_icon()
     image = icon.pixmap(QSize(18, 18), 2.0).toImage()
@@ -143,8 +145,9 @@ def test_one_at_a_time_model_skips_outdated_lines(qapp, translating):
 
 
 def test_only_on_device_engines_translate_one_at_a_time():
-    assert {e: make_translator(Settings(engine=e)).parallel for e in ("local", "local7b", "apple", "google")} == {
-        "local": 1, "local7b": 1, "apple": 1, "google": 3}
+    free = [e for e in config.ENGINES if e not in config.API_KEYS]
+    assert {e: make_translator(Settings(engine=e)).parallel for e in free} == {
+        "local": 1, "local7b": 1, "google": 3} | ({"apple": 1} if config.MAC else {})
 
 
 def test_late_translation_still_shown_until_newer_is_ready(qapp, translating):

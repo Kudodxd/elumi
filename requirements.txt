@@ -6,9 +6,13 @@ PySide6-Essentials>=6.8
 requests>=2.32
 anthropic>=2.25
 keyring>=25
-llama-cpp-python>=0.3.38
+llama-cpp-python>=0.3.38; sys_platform == "darwin"
 pywhispercpp>=1.5
 pyobjc-framework-Cocoa>=11; sys_platform == "darwin"
 pyobjc-framework-Quartz>=11; sys_platform == "darwin"
+soundcard>=0.4.4; sys_platform == "win32"
+janome>=0.5; sys_platform != "darwin"
+jieba>=0.42; sys_platform != "darwin"
+pypinyin>=0.53; sys_platform != "darwin"
 pillow>=11
 pytest>=8

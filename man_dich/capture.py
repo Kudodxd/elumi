@@ -5,6 +5,7 @@ trùng với toạ độ toàn cục của Qt. Cửa sổ của chính app bị 
 chụp, nên bản dịch không bị đọc ngược lại.
 """
 import os
+import sys
 import threading
 from dataclasses import dataclass
 
@@ -54,6 +55,8 @@ def permission_message() -> str:
 
 
 def has_permission() -> bool:
+    if sys.platform != "darwin":
+        return True  # chỉ macOS mới đòi quyền này
     import Quartz
 
     return bool(Quartz.CGPreflightScreenCaptureAccess())

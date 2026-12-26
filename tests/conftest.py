@@ -9,7 +9,13 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-FONT = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"
+# Phông có cả chữ Việt, Trung, Nhật
+FONT = next((f for f in ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", "C:/Windows/Fonts/msyh.ttc",
+                         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc") if Path(f).exists()), "")
+if sys.platform != "darwin":  # thử Carbon, Swift và vỏ .app của macOS
+    collect_ignore = ["test_hotkeys.py", "test_apple.py", "test_run_sh.py"]
+if sys.platform != "win32":
+    collect_ignore = [*globals().get("collect_ignore", ()), "test_windows.py"]
 
 
 @pytest.fixture(autouse=True)

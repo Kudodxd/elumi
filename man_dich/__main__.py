@@ -11,8 +11,12 @@ def main() -> int:
     parser.add_argument("--no-prompt", action="store_true", help="không xin quyền Ghi màn hình khi mở")
     args = parser.parse_args()
 
-    if sys.platform != "darwin":
-        print("Màn Dịch hiện chỉ chạy trên macOS.", file=sys.stderr)
+    if sys.platform == "win32":
+        from .windows import start
+
+        start.prepare()
+    elif sys.platform != "darwin":
+        print("Màn Dịch chỉ chạy trên macOS và Windows.", file=sys.stderr)
         return 1
 
     from . import capture, config
@@ -35,7 +39,10 @@ def main() -> int:
     home = Path(os.environ.get("MANDICH_HOME", config.PROJECT_DIR))
     lock = QLockFile(str(home / ".man-dich.lock"))
     if not lock.tryLock(3000):  # chờ bản cũ thoát hẳn khi vừa bấm “Thoát và mở lại”
-        print("Màn Dịch đang chạy rồi. Tìm biểu tượng màn hình đội dấu mũ trên thanh menu.", file=sys.stderr)
+        if sys.platform == "win32":
+            start.tell("Màn Dịch đang chạy rồi. Tìm biểu tượng màn hình đội dấu mũ ở góc phải thanh tác vụ.")
+        else:
+            print("Màn Dịch đang chạy rồi. Tìm biểu tượng màn hình đội dấu mũ trên thanh menu.", file=sys.stderr)
         return 1
 
     controller = Controller()

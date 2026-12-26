@@ -1,9 +1,12 @@
 """Từ trong câu và cách đọc của nó, nhờ bộ tách từ và từ điển có sẵn trong macOS.
 
+Windows không có sẵn nên dùng windows/words.py.
+
 Vị trí và độ dài đếm theo UTF-16, giống Qt.
 """
 import ctypes
 import re
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -35,6 +38,10 @@ def word_at(text: str, index: int) -> Word | None:
 
 @lru_cache(maxsize=64)
 def words(text: str) -> tuple[Word, ...]:
+    if sys.platform != "darwin":
+        from .windows.words import split
+
+        return split(text)
     language, units = language_of(text), text.encode("utf-16-le")
     tokens = _tokens(text, language)
     if language == "ja":

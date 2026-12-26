@@ -1,0 +1,94 @@
+name: Bản Windows
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Đăng bản cài lên mục Releases với tên này, ví dụ windows-0.1"
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  llama:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: llama
+          key: llama-${{ hashFiles('launcher/windows/llama.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-mingw-w64-x86-64-posix ninja-build cmake zstd unzip
+          launcher/windows/llama.sh llama
+      - uses: actions/upload-artifact@v4
+        with: {name: llama, path: llama, retention-days: 1}
+
+  app:
+    needs: llama
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v4
+        with: {name: llama, path: llama}
+      - name: Đóng gói
+        run: |
+          python launcher/windows/build.py llama ManDich
+          7z a -tzip -mx=7 ManDich-windows.zip ManDich | Select-Object -Last 3
+          (Get-Item ManDich-windows.zip).Length / 1MB
+      # Thử trên một bản giải nén ở thư mục có dấu, như trên máy người dùng
+      - name: Chuẩn bị thử
+        run: |
+          7z x ManDich-windows.zip "-oD:\Thử nghiệm" | Select-Object -Last 2
+          python -m pip install -q --target testlibs pytest pillow
+          New-Item -ItemType Directory shots | Out-Null
+          $app = "D:\Thử nghiệm\ManDich"
+          "MANDICH_APP=$app" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "PYTHONPATH=$pwd\testlibs" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "MANDICH_SHOTS=$pwd\shots" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Bộ thử chung
+        if: "!cancelled()"
+        run: '& "$env:MANDICH_APP\python\python.exe" -m pytest -q --ignore tests/test_windows.py'
+      - name: Loa ảo
+        if: "!cancelled()"
+        uses: LABSN/sound-ci-helpers@v1
+      - name: Tải model bằng file kèm theo
+        if: "!cancelled()"
+        run: |
+          cmd /c "$env:MANDICH_APP\Tai model.bat" 1
+          "MANDICH_REAL_MODELS=$env:MANDICH_APP\models" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Thử với màn hình, loa và model thật
+        if: "!cancelled()"
+        env: {QT_QPA_PLATFORM: windows}
+        run: '& "$env:MANDICH_APP\python\python.exe" -m pytest -v -rs -s tests/test_windows.py'
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@v4
+        with: {name: shots, path: shots, retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: ManDich-windows, path: ManDich-windows.zip, retention-days: 1, compression-level: 0}
+
+  release:
+    if: inputs.release != ''
+    needs: app
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: ManDich-windows}
+      - run: gh release create "$TAG" ManDich-windows.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "Giải nén, đọc Huong dan.txt."
+        env:
+          TAG: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}

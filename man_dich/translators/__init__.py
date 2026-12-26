@@ -2,7 +2,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..config import Settings, load_api_key
+from ..config import ENGINES as AVAILABLE, Settings, load_api_key
 from .apple import HELPER, AppleTranslator
 from .base import Backoff, CachedTranslator, PoliteTranslator, RateLimited, TranslateError
 from .claude import ClaudeTranslator
@@ -37,7 +37,7 @@ ENGINES = {e.id: e for e in (
            lambda s: DeepLTranslator(load_api_key("deepl"))),
     Engine("claude", "Claude", "Claude (cần khoá API)", True,
            lambda s: ClaudeTranslator(load_api_key("claude"), s.claude_model)),
-)}
+) if e.id in AVAILABLE}
 
 # Giữ theo dịch vụ, không theo phiên: đổi cài đặt qua lại không làm mất thời gian chờ.
 _backoffs = {engine_id: Backoff() for engine_id in ENGINES}

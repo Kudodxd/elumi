@@ -1,6 +1,4 @@
 """Bấm vào từ để xem nghĩa, và các câu đã qua."""
-import sys
-
 import pytest
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QUrl
 from PySide6.QtTest import QTest
@@ -19,7 +17,6 @@ from man_dich.translators.local import LocalTranslator
 from man_dich.words import Word, _joined, word_at, words
 
 SCREEN = QRect(0, 0, 1470, 956)
-mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="bộ tách từ của macOS")
 
 
 class Translator:
@@ -84,7 +81,6 @@ def click(label, index):
 
 # Tách từ
 
-@mac_only
 @pytest.mark.parametrize("text, expected", [
     ("我们明天去图书馆学习吧。", ["我们", "明天", "去", "图书馆", "学习", "吧"]),
     ("彼女は昨日図書館で本を借りました", ["彼女", "は", "昨日", "図書館", "で", "本", "を", "借りました"]),
@@ -95,7 +91,6 @@ def test_sentences_are_cut_into_words(text, expected):
     assert all(text[w.start:w.start + w.length] == w.text for w in words(text))
 
 
-@mac_only
 def test_reading_of_chinese_and_japanese_words():
     reading = lambda text, word: next(w.reading for w in words(text) if w.text == word)  # noqa: E731
     assert reading("他在银行上班", "银行") == "yínháng"
@@ -104,7 +99,6 @@ def test_reading_of_chinese_and_japanese_words():
     assert reading("彼女は図書館で本を借りました", "は") == "" and reading("나는 책을", "책을") == ""
 
 
-@mac_only
 def test_positions_count_like_qt_and_gaps_are_not_words():
     text = "😀 图书馆。"
     assert word_at(text, 4) == Word("图书馆", 3, 3, "túshūguǎn")

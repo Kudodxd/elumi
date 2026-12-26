@@ -38,7 +38,7 @@ def test_host_app_name(monkeypatch, env, expected):
 
 
 def test_cgimage_conversion_keeps_colours_and_orientation():
-    import Quartz
+    Quartz = pytest.importorskip("Quartz")
 
     src = np.zeros((4, 6, 4), np.uint8)
     src[:, :, 3] = 255

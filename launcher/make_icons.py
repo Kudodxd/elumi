@@ -2,13 +2,15 @@
 
   .venv/bin/python launcher/make_icons.py                  launcher/AppIcon.icns
   .venv/bin/python launcher/make_icons.py --plugin plugin  plugin/icons/*.png
+  .venv/bin/python launcher/make_icons.py --windows        launcher/AppIcon.ico
 """
 import argparse
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QBuffer, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
@@ -50,11 +52,29 @@ def make_plugin_icons(folder: Path):
         draw(size, 1, 28 / 128, 0.72).save(str(folder / f"{size}.png"))
 
 
+def make_windows_icon(out: Path):
+    """Mỗi cỡ là một ảnh PNG vẽ riêng, xếp sau phần mục lục của tệp .ico."""
+    images = []
+    for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):
+        data = QBuffer()
+        data.open(QBuffer.OpenModeFlag.WriteOnly)
+        draw(size, 1, 28 / 128, 0.72).save(data, "PNG")
+        images.append((size, data.data().data()))
+    head, at = struct.pack("<HHH", 0, 1, len(images)), 6 + 16 * len(images)
+    for size, png in images:
+        head += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(png), at)
+        at += len(png)
+    out.write_bytes(head + b"".join(png for _, png in images))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--plugin", type=Path, help="thư mục plugin cần ghi biểu tượng")
+    parser.add_argument("--windows", action="store_true", help="vẽ biểu tượng cho bản Windows")
     args = parser.parse_args()
     if args.plugin:
         make_plugin_icons(args.plugin / "icons")
+    elif args.windows:
+        make_windows_icon(HERE / "AppIcon.ico")
     else:
         make_app_icon(HERE / "AppIcon.icns")

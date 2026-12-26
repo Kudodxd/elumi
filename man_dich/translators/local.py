@@ -7,7 +7,7 @@ import os
 import threading
 from pathlib import Path
 
-from ..config import PROJECT_DIR
+from ..config import GET_MODELS, PROJECT_DIR
 from ..languages import TARGETS
 from .base import TranslateError
 
@@ -42,7 +42,8 @@ class LocalModel:
             return
         path = model_path(self.file_name)
         if not path.exists():
-            raise TranslateError(f"Chưa có model dịch trên máy. Cần file {path.name} trong thư mục {path.parent}.")
+            raise TranslateError(
+                f"Chưa có model dịch trên máy. Cần file {path.name} trong thư mục {path.parent}.{GET_MODELS}")
         try:
             from llama_cpp import Llama
             from llama_cpp.llama_chat_format import Jinja2ChatFormatter

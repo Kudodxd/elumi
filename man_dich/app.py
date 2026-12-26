@@ -1,4 +1,5 @@
 """Cửa sổ điều khiển, biểu tượng thanh menu và phần nối các bộ phận với nhau."""
+import sys
 import threading
 from collections import deque
 
@@ -8,9 +9,8 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout
                                QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import capture, config
-from .capture import Rect, ScreenCapturer
+from .capture import Rect
 from .history import LIMIT, HistoryPanel, Sentence
-from .hotkeys import HotKeys
 from .languages import TARGETS
 from .macos import activate_app, use_accessory_mode
 from .ocr import LIVE_SIDE, SCREEN_SIDE, OcrEngine
@@ -18,11 +18,19 @@ from .options import OptionsPanel, place_panel
 from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay, WordCard
 from .session import LiveSession, RegionJob
 from .speech.asr import LANGUAGES
-from .speech.audio import SystemAudio
 from .speech.models import SPEECH_MODELS
 from .speech.session import SpeechSession
 from .textutil import normalize
 from .translators import ENGINES, TranslateError, make_translator, parse_names
+
+if sys.platform == "win32":
+    from .windows.audio import SystemAudio
+    from .windows.capture import ScreenCapturer
+    from .windows.hotkeys import PREFIX, HotKeys
+else:
+    from .capture import ScreenCapturer
+    from .hotkeys import PREFIX, HotKeys
+    from .speech.audio import SystemAudio
 
 LIVE, REGION = "live", "region"
 HINTS = {
@@ -32,6 +40,8 @@ HINTS = {
 
 
 def tray_icon() -> QIcon:
+    if not config.MAC:
+        return QIcon(str(config.APP_ICON))  # thanh tác vụ có thể sáng hoặc tối: dùng logo có nền
     icon = QIcon(str(config.PROJECT_DIR / "man_dich" / "logo.svg"))
     icon.setIsMask(True)  # macOS chỉ lấy hình, tự đổi màu theo thanh menu sáng hoặc tối
     return icon
@@ -207,10 +217,10 @@ class ControlWindow(QWidget):
         try:
             config.save_api_key(self.settings.engine, self.key.text())
         except Exception as e:
-            self.status.setText(f"Không lưu được khoá vào Keychain: {e}")
+            self.status.setText(f"Không lưu được khoá vào {config.KEYCHAIN}: {e}")
             return
         self.key.clear()
-        self.status.setText(f"Đã lưu khoá {ENGINES[self.settings.engine].name} vào Keychain.")
+        self.status.setText(f"Đã lưu khoá {ENGINES[self.settings.engine].name} vào {config.KEYCHAIN}.")
         self.changed.emit()
 
     def set_permission(self, granted: bool):
@@ -270,12 +280,12 @@ class Controller(QObject):
         self.tray = QSystemTrayIcon(tray_icon(), self)
         self.tray.setToolTip("Màn Dịch")
         menu = QMenu()
-        self.live_action = menu.addAction("Dịch phụ đề trực tiếp  ⌃⌥R", lambda: self.choose_region(LIVE))
-        self.again_action = menu.addAction("Dịch tiếp vùng phụ đề cũ  ⌃⌥D", self.live_again)
-        self.speech_action = menu.addAction("Dịch giọng nói trong video  ⌃⌥V", self.start_speech)
+        self.live_action = menu.addAction(f"Dịch phụ đề trực tiếp  {PREFIX}R", lambda: self.choose_region(LIVE))
+        self.again_action = menu.addAction(f"Dịch tiếp vùng phụ đề cũ  {PREFIX}D", self.live_again)
+        self.speech_action = menu.addAction(f"Dịch giọng nói trong video  {PREFIX}V", self.start_speech)
         menu.addAction("Dịch một vùng màn hình", lambda: self.choose_region(REGION))
         self.pause_action = menu.addAction("Tạm dừng", self.toggle_pause)
-        self.stop_action = menu.addAction("Dừng dịch  ⌃⌥D", self.stop_live)
+        self.stop_action = menu.addAction(f"Dừng dịch  {PREFIX}D", self.stop_live)
         menu.addSeparator()
         menu.addAction("Các câu đã qua", self.toggle_history)
         menu.addAction("Mở cửa sổ Màn Dịch", self.show_window)
@@ -296,12 +306,12 @@ class Controller(QObject):
         self._prepare_engine()
 
     def enable_hotkeys(self):
-        """⌃⌥D bắt đầu hoặc dừng, ⌃⌥P tạm dừng, ⌃⌥R chọn vùng mới, ⌃⌥V dịch giọng nói."""
+        """Cùng với ⌃⌥ (Ctrl+Alt): D bắt đầu hoặc dừng, P tạm dừng, R chọn vùng mới, V dịch giọng nói."""
         self.hotkeys = HotKeys({"D": self.toggle_live, "P": self.toggle_pause,
                                 "R": lambda: self.selectors or self.choose_region(LIVE),
                                 "V": self.toggle_speech})
         if self.hotkeys.failed:
-            names = ", ".join("⌃⌥" + k for k in self.hotkeys.failed)
+            names = ", ".join(PREFIX + k for k in self.hotkeys.failed)
             self.window.status.setText(f"Không dùng được phím tắt {names}: app khác đang giữ.")
 
     def _prepare_engine(self):
@@ -661,7 +671,7 @@ class Controller(QObject):
         s = self.settings
         model, problem = self.speech_models[s.speech_model], ""
         if missing := model.missing():
-            problem = f"Chưa có model nghe. Cần {' và '.join(missing)} trong thư mục models."
+            problem = f"Chưa có model nghe. Cần {' và '.join(missing)} trong thư mục models.{config.GET_MODELS}"
         try:
             translator = None if s.speech_show == "source" else self._get_translator()
         except TranslateError as e:
@@ -713,7 +723,7 @@ class Controller(QObject):
         self.live_action.setEnabled(not running)
         self.speech_action.setEnabled(not running)
         self.again_action.setEnabled(not running and self.settings.last_region is not None)
-        self.pause_action.setText(("Tiếp tục dịch" if paused else "Tạm dừng") + "  ⌃⌥P")
+        self.pause_action.setText(("Tiếp tục dịch" if paused else "Tạm dừng") + f"  {PREFIX}P")
         self.pause_action.setEnabled(running)
         self.stop_action.setEnabled(running)
 
@@ -774,7 +784,7 @@ class Controller(QObject):
 def create_app(argv) -> QApplication:
     app = QApplication(argv)
     app.setApplicationName("Màn Dịch")
-    app.setWindowIcon(QIcon(str(config.PROJECT_DIR / "launcher" / "AppIcon.icns")))
+    app.setWindowIcon(QIcon(str(config.APP_ICON)))
     app.setQuitOnLastWindowClosed(False)
     use_accessory_mode()
     return app
