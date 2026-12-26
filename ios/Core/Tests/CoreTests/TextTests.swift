@@ -1,0 +1,61 @@
+// So với kết quả của bản Mac trên cùng dữ liệu (mau/chu.json, tạo bằng tao-mau.py).
+import Foundation
+import Testing
+
+@testable import Core
+
+private let samples: [String: [Any]] = {
+    let url = Bundle.module.url(forResource: "mau/chu", withExtension: "json")!
+    return try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: [Any]]
+}()
+
+private func boxes(_ value: Any) -> [Box] {
+    (value as! [[NSNumber]]).map { Box($0[0].doubleValue, $0[1].doubleValue, $0[2].doubleValue, $0[3].doubleValue) }
+}
+
+@Test func normalizing() {
+    for pair in samples["normalize"] as! [[String]] { #expect(normalize(pair[0]) == pair[1]) }
+}
+
+@Test func joining() {
+    for case let pair as [Any] in samples["join"]! { #expect(joinText(pair[0] as! [String]) == pair[1] as! String) }
+}
+
+@Test func comparing() {
+    for t in samples["compare"] as! [[String]] { #expect(compare(t[0], t[1]).rawValue == t[2], "\(t[0]) | \(t[1])") }
+}
+
+@Test func tracking() {
+    for case let run as [[Any]] in samples["tracker"]! {
+        var tracker = SubtitleTracker()
+        for step in run {
+            #expect(tracker.feed(step[0] as! String, sure: (step[1] as! NSNumber).boolValue) == step[2] as? String)
+        }
+    }
+}
+
+@Test func choosingSubtitles() {
+    for case let run as [[Any]] in samples["style"]! {
+        var style = SubtitleStyle()
+        for step in run {
+            #expect(style.select(boxes(step[0]), gap: 1.2) == boxes(step[1]))
+            if (step[2] as! NSNumber).boolValue { style.learn() }
+        }
+    }
+}
+
+@Test func splittingSpeech() {
+    for case let run as [[Any]] in samples["sentences"]! {
+        var sentences = Sentences()
+        for step in run {
+            let text = step[1] as! String
+            let got = step[0] is String ? sentences.grow(text) : sentences.finish(text, goesOn: (step[0] as! NSNumber).boolValue)
+            #expect([got.closed, got.live, sentences.settled] == step[2...].map { $0 as! String })
+        }
+    }
+}
+
+@Test func completeSentences() {
+    #expect(looksComplete("Where is everybody?”") && looksComplete("行こう。"))
+    #expect(!looksComplete("as if it") && !looksComplete(""))
+}
