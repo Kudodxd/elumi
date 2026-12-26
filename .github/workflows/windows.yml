@@ -1,75 +1,32 @@
-name: Bản Windows
+name: Thử nhanh
 on:
   push:
-    branches: [windows]
-  workflow_call:
+    branches: [windows-nhanh]
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: windows-${{ github.ref }}
+  group: nhanh
   cancel-in-progress: true
-
 jobs:
-  llama:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - id: cache
-        uses: actions/cache@v4
-        with:
-          path: llama
-          key: llama-${{ hashFiles('launcher/windows/llama.sh') }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq g++-mingw-w64-x86-64-posix ninja-build cmake zstd unzip
-          launcher/windows/llama.sh llama
-      - uses: actions/upload-artifact@v4
-        with: {name: llama, path: llama, retention-days: 1}
-
-  app:
-    needs: llama
+  thu:
     runs-on: windows-latest
-    env:
-      PYTHONUTF8: "1"
+    env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: {python-version: "3.13"}
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt jinja2 diskcache
       - uses: actions/download-artifact@v4
-        with: {name: llama, path: llama}
-      - name: Đóng gói
-        run: |
-          python launcher/windows/build.py llama Elumi
-          7z a -tzip -mx=7 Elumi-windows.zip Elumi | Select-Object -Last 3
-          (Get-Item Elumi-windows.zip).Length / 1MB
-      # Thử trên một bản giải nén ở thư mục có dấu, như trên máy người dùng
-      - name: Chuẩn bị thử
-        run: |
-          7z x Elumi-windows.zip "-oD:\Thử nghiệm" | Select-Object -Last 2
-          python -m pip install -q --target testlibs pytest pillow
-          New-Item -ItemType Directory shots | Out-Null
-          $app = "D:\Thử nghiệm\Elumi"
-          "MANDICH_APP=$app" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "PYTHONPATH=$pwd\testlibs" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "MANDICH_SHOTS=$pwd\shots" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-      - name: Bộ thử chung
-        if: "!cancelled()"
-        run: '& "$env:MANDICH_APP\python\python.exe" -m pytest -q --ignore tests/test_windows.py'
-      - name: Loa ảo
-        if: "!cancelled()"
-        uses: LABSN/sound-ci-helpers@v1
-      - name: Tải model như khi bấm nút trong app
-        if: "!cancelled()"
-        run: |
-          "MANDICH_REAL_MODELS=$env:MANDICH_APP\models" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          $env:MANDICH_MODELS = "$env:MANDICH_APP\models"
-          & "$env:MANDICH_APP\python\python.exe" launcher/get_models.py
-      - name: Thử với màn hình, loa và model thật
-        if: "!cancelled()"
-        run: '& "$env:MANDICH_APP\python\python.exe" -m pytest -v -rs -s tests/test_windows.py'
+        with: {name: llama, path: llama, run-id: 51955327202, github-token: "${{ github.token }}"}
+      - run: |
+          Copy-Item -Recurse llama\llama_cpp "$env:pythonLocation\Lib\site-packages\llama_cpp"
+          Copy-Item -Recurse llama\vulkan vulkan
       - if: "!cancelled()"
-        uses: actions/upload-artifact@v4
-        with: {name: shots, path: shots, retention-days: 3}
-      - uses: actions/upload-artifact@v4
-        with: {name: Elumi-windows, path: Elumi-windows.zip, retention-days: 1, compression-level: 0}
+        run: python diag2.py
+      - if: "!cancelled()"
+        uses: LABSN/sound-ci-helpers@v1
+      - if: "!cancelled()"
+        run: |
+          python launcher/get_models.py
+          python diag.py
