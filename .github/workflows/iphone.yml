@@ -1,0 +1,30 @@
+name: Bản iPhone
+on:
+  push:
+    branches: [iphone-thu]
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdk:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - run: |
+          sw_vers; xcodebuild -version; xcodebuild -showsdks; which xcodegen
+          xcrun simctl list runtimes; xcrun simctl list devices available | head -40
+          S=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks
+          V=$(xcrun --sdk iphonesimulator --show-sdk-path)/System/Library/Frameworks
+          ls -d "$V"/ScreenCaptureKit.framework || true
+          mkdir out
+          cp -R "$S/ScreenCaptureKit.framework" out/
+          for f in Speech Translation AVKit _Translation_SwiftUI; do
+            mkdir -p out/$f
+            find "$S/$f.framework" \( -name '*.h' -o -name 'arm64-apple-ios.swiftinterface' \) -exec cp {} out/$f/ \; || true
+          done
+          du -sh out
+      - uses: actions/upload-artifact@v4
+        with: {name: sdk, path: out, retention-days: 1}
