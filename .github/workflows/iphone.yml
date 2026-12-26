@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: |
-          sw_vers; xcodebuild -version; xcodebuild -showsdks; which xcodegen
+          sw_vers; xcodebuild -version; xcodebuild -showsdks; which xcodegen || true
           xcrun simctl list runtimes; xcrun simctl list devices available | head -40
           S=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks
           V=$(xcrun --sdk iphonesimulator --show-sdk-path)/System/Library/Frameworks
