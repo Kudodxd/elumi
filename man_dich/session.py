@@ -56,6 +56,7 @@ class LiveSession(QObject):
     changed = Signal()              # phụ đề vừa sang câu mới, bản dịch chưa có
     translated = Signal(str, str)   # câu gốc, bản dịch
     untranslated = Signal(str, str) # câu gốc, lý do chưa dịch được
+    noted = Signal(str, str)        # câu gốc, bản dịch (rỗng khi mới đọc): cho phần xem lại, không bỏ câu nào
     cleared = Signal()              # phụ đề gốc đã biến mất
     failed = Signal(str, bool)      # thông báo, có phải dừng hẳn không
 
@@ -177,6 +178,7 @@ class LiveSession(QObject):
             self._emit(self.cleared)
             return
         self._emit(self.changed)
+        self._emit(self.noted, text, "")
         with self._cond:
             self._seq += 1
             self._queue.append((self._seq, text, tuple(h for h in self._history if h != text)))
@@ -199,6 +201,7 @@ class LiveSession(QObject):
             try:
                 result = translator.translate([text], target, context)[0]
                 signal = self.translated
+                self._emit(self.noted, text, result)
             except TranslateError as e:
                 signal, result = self.untranslated, str(e)
             except Exception as e:

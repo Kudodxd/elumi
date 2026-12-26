@@ -1,9 +1,11 @@
 """Dòng phụ đề tự vẽ: nền ôm sát từng dòng chữ và cạnh ký tự, giống phụ đề YouTube."""
 from math import ceil
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QTextLayout, QTextOption
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QTextLayout, QTextLine, QTextOption
+from PySide6.QtWidgets import QApplication, QSizePolicy, QWidget
+
+from .words import word_at
 
 _DARK, _LIGHT = "#101010", "#d0d0d0"
 # Kiểu cạnh -> các lớp chữ vẽ lót bên dưới: (độ dời, màu), đơn vị là 1/16 cỡ chữ
@@ -28,6 +30,15 @@ def caption_font(settings, scale: float = 1, weight=QFont.Weight.DemiBold) -> QF
     font.setPixelSize(max(10, round(settings.font_size * scale)))
     font.setWeight(weight)
     return font
+
+
+def char_at(layout: QTextLayout, point: QPointF) -> int:
+    """Vị trí của chữ nằm dưới điểm này, -1 nếu là chỗ trống. Qt đếm theo UTF-16."""
+    for n in range(layout.lineCount()):
+        line = layout.lineAt(n)
+        if line.naturalTextRect().contains(point):
+            return line.xToCursor(point.x(), QTextLine.CursorPosition.CursorOnCharacter)
+    return -1
 
 
 class CaptionLabel(QWidget):
@@ -87,13 +98,17 @@ class CaptionLabel(QWidget):
         layout.endLayout()
         return layout, y + self._reach()
 
+    def _marks(self) -> tuple:
+        """Định dạng riêng cho vài chữ trong câu."""
+        return ()
+
     def heightForWidth(self, width: int) -> int:
         return self._lay_out(width)[1] if self._text else 0
 
     def paintEvent(self, _):
         if not self._text:
             return
-        layout, _ = self._lay_out(self.width())
+        layout, _ = self._lay_out(self.width(), self._marks())
         p = QPainter(self)
         if self.back.alpha():
             for n in range(layout.lineCount()):
@@ -115,3 +130,66 @@ class CaptionLabel(QWidget):
             layout.draw(p, QPointF(shift * unit, shift * unit))
         p.setPen(QColor(self.color.name()))
         layout.draw(p, QPointF(0, 0))
+
+
+class WordLabel(CaptionLabel):
+    """Dòng lời gốc: rê chuột thì gạch chân từ bên dưới, bấm thì báo từ đó. Kéo thì vẫn dời cả khung."""
+
+    picked = Signal(str, object, QPoint)  # câu, từ được bấm, chỗ bấm trên màn hình
+    pointed = Signal()  # chuột đang di chuyển trên một từ
+    left = Signal()     # chuột đã rời khỏi dòng
+
+    def __init__(self):
+        super().__init__()
+        self.setMouseTracking(True)
+        self._word = self._pressed = self._mouse = None
+
+    def _changed(self):
+        self._point_at(None)
+        super()._changed()
+
+    def _point_at(self, word):
+        if word != self._word:
+            self._word = word
+            self.setCursor(Qt.CursorShape.PointingHandCursor if word else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def _marks(self) -> tuple:
+        if not self._word:
+            return ()
+        mark = QTextLayout.FormatRange()
+        mark.start, mark.length = self._word.start, self._word.length
+        mark.format.setFontUnderline(True)
+        return (mark,)
+
+    def _word_under(self, e):
+        return word_at(self._text, char_at(self._lay_out(self.width())[0], e.position()))
+
+    # Không nhận sự kiện (ignore) để khung bên ngoài vẫn kéo đi được.
+
+    def mousePressEvent(self, e):
+        # Câu có thể đổi trong lúc bấm, nên nhớ từ ngay khi nhấn xuống.
+        word = self._word_under(e) if e.button() == Qt.MouseButton.LeftButton else None
+        self._pressed = word and (self._text, word, e.globalPosition())
+        e.ignore()
+
+    def mouseMoveEvent(self, e):
+        if not e.buttons():
+            self._point_at(self._word_under(e))
+            moved, self._mouse = e.globalPosition() != self._mouse, e.globalPosition()
+            if self._word and moved:  # khung đổi chỗ dưới con chuột đứng yên thì không tính
+                self.pointed.emit()
+        e.ignore()
+
+    def mouseReleaseEvent(self, e):
+        pressed, self._pressed = self._pressed, None
+        if pressed:
+            text, word, at = pressed
+            if (e.globalPosition() - at).manhattanLength() < QApplication.startDragDistance():
+                self.picked.emit(text, word, at.toPoint())
+        e.ignore()
+
+    def leaveEvent(self, e):
+        self._point_at(None)
+        self.left.emit()
+        super().leaveEvent(e)

@@ -99,6 +99,11 @@ def build_prompt(text: str, target: str, context=(), names=()) -> str:
     return "\n\n".join(parts)
 
 
+def build_word_prompt(word: str, sentence: str, target: str) -> str:
+    return (f"参考句子：{sentence}\n\n将上面句子中的词语“{word}”翻译为{TARGETS[target].chinese}，"
+            "注意只需要输出这个词的翻译，不要额外解释：")
+
+
 def too_long(source: str, result: str) -> bool:
     """Bản dịch dài bất thường: model đã dịch lẫn cả các câu trước."""
     return len(result) > 40 + 7 * len(source)
@@ -110,6 +115,12 @@ class LocalTranslator:
 
     def translate(self, texts, target, context=()):
         return [self._one(t, target, tuple(context)) for t in texts]
+
+    def define(self, word, sentence, target) -> list[str]:
+        """Model nhỏ hay sai khi chỉ hỏi một cách, nên hỏi cả nghĩa trong câu lẫn nghĩa khi đứng riêng."""
+        here = self.model.ask(build_word_prompt(word, sentence, target))
+        alone = self._one(word, target, ())
+        return [here, alone] if here and here.casefold() != alone.casefold() else [alone]
 
     def _one(self, text, target, context):
         if not any(c.isalpha() for c in text):
