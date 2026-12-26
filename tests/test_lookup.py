@@ -197,12 +197,11 @@ def test_line_stands_still_while_the_mouse_is_on_a_word(qapp, simple_words, monk
     # Câu tự tắt sau 0,5 giây, trong lúc chuột còn giữ nó 0,9 giây
     monkeypatch.setattr(SpeechOverlay, "HOLD", 900)
     monkeypatch.setattr(SpeechOverlay, "reading_time", staticmethod(lambda text: -1500))
-    o = SpeechOverlay(SCREEN, Settings())
+    o = SpeechOverlay(qapp.primaryScreen().geometry(), Settings())  # trên Windows đây là con chuột thật
     o.show()
     o.show_source(1, "going to the library now", True)
     QTest.mouseMove(o.source, spot(o.source, 15))
-    qapp.processEvents()
-    assert o._hold_timer.isActive()
+    assert wait_until(qapp, o._hold_timer.isActive, 0.3)
     o.show_source(2, "next one", False)
     o.show_speech(2, "câu sau", False)
     wait_until(qapp, lambda: False, 0.6)
