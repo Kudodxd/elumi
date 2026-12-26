@@ -106,7 +106,7 @@ struct ContentView: View {
             ForEach(sources, id: \.0) { code, name in
                 if packs[code] == .supported {
                     Button("Tải gói \(name) → Việt") {
-                        pack = .init(source: .init(identifier: code), target: .init(identifier: "vi"), preferredStrategy: .lowLatency)
+                        pack = TranslationSession.Configuration(source: Locale.Language(identifier: code), target: AppleTranslator.vietnamese, preferredStrategy: .lowLatency)
                     }
                     .font(.footnote).buttonStyle(.bordered)
                 }

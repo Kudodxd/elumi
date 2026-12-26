@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import os
 
 /// Nhật ký đo: hiện trong app và ghi ra Documents/nhat-ky.txt để chép về máy Mac.
 @MainActor @Observable

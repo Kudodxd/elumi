@@ -5,6 +5,7 @@ import Translation
 
 /// Apple Translation, dịch ngay trên máy. Cách gọi giống helpers/apple_translate.swift của bản Mac.
 actor AppleTranslator {
+    static let vietnamese = Locale.Language(identifier: "vi")
     static let known: [NLLanguage] = [
         .simplifiedChinese, .traditionalChinese, .japanese, .korean, .english, .french, .spanish, .german,
         .italian, .portuguese, .russian, .thai, .indonesian, .vietnamese,
@@ -12,7 +13,7 @@ actor AppleTranslator {
     private var sessions: [String: TranslationSession] = [:]
 
     static func status(_ code: String) async -> LanguageAvailability.Status {
-        await LanguageAvailability(preferredStrategy: .lowLatency).status(from: .init(identifier: code), to: .init(identifier: "vi"))
+        await LanguageAvailability(preferredStrategy: .lowLatency).status(from: Locale.Language(identifier: code), to: vietnamese)
     }
 
     func translate(_ text: String, context: [String]) async throws -> String {
@@ -23,7 +24,7 @@ actor AppleTranslator {
         if code == "vi" { return text }
         if sessions[code] == nil {
             guard await Self.status(code) == .installed else { throw Trouble("Chưa có gói dịch của Apple cho ngôn ngữ “\(code)”.") }
-            sessions[code] = TranslationSession(installedSource: .init(identifier: code), target: .init(identifier: "vi"), preferredStrategy: .lowLatency)
+            sessions[code] = TranslationSession(installedSource: Locale.Language(identifier: code), target: Self.vietnamese, preferredStrategy: .lowLatency)
         }
         do {
             return try await sessions[code]!.translate(text).targetText

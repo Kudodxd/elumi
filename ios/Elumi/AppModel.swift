@@ -24,7 +24,7 @@ final class AppModel {
     var language = saved.string(forKey: "language") ?? "en-US" { didSet { saved.set(language, forKey: "language") } }
     var fontSize = saved.object(forKey: "fontSize") as? Double ?? 34 { didSet { saved.set(fontSize, forKey: "fontSize") } }
     /// Vùng phụ đề, theo tỉ lệ 0…1 của màn hình. Lúc đầu là nửa dưới.
-    var area = CGRectFromString(saved.string(forKey: "area") ?? "{{0, 0.5}, {1, 0.5}}") {
+    var area = NSCoder.cgRect(for: saved.string(forKey: "area") ?? "{{0, 0.5}, {1, 0.5}}") {
         didSet {
             saved.set(NSCoder.string(for: area), forKey: "area")
             reader?.use(area)
@@ -64,7 +64,7 @@ final class AppModel {
             })
             listener = new
         }
-        let (reader, listener) = (reader, listener)
+        let (reader, listener) = (self.reader, self.listener)
         capture = ScreenCapture(sound: mode == .listen, onFrame: { reader?.take(Frame(buffer: $0, turned: $1)) },
                                 onSound: { listener?.take($0) }, onChange: { going, text in
             Task { @MainActor in

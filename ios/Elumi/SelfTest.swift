@@ -151,6 +151,7 @@ struct SelfTest {
         }
         var sounds: [AVAudioPCMBuffer] = []
         for await sound in stream { sounds.append(sound) }
+        withExtendedLifetime(synthesizer) {}
         return sounds
     }
 }

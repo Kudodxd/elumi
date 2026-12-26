@@ -69,7 +69,7 @@ final class Pip: NSObject, AVPictureInPictureControllerDelegate, @preconcurrency
 
     private static func sample(draw: () -> Void) -> CMSampleBuffer? {
         var made: CVPixelBuffer?
-        let options = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+        let options = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
         CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA, options, &made)
         guard let buffer = made else { return nil }
         CVPixelBufferLockBaseAddress(buffer, [])
@@ -88,9 +88,7 @@ final class Pip: NSObject, AVPictureInPictureControllerDelegate, @preconcurrency
         guard let format = try? CMVideoFormatDescription(imageBuffer: buffer) else { return nil }
         let now = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()), decodeTimeStamp: .invalid)
         guard let sample = try? CMSampleBuffer(imageBuffer: buffer, formatDescription: format, sampleTiming: now) else { return nil }
-        if let first = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true) as? [NSMutableDictionary] {
-            first.first?[kCMSampleAttachmentKey_DisplayImmediately] = true
-        }
+        sample.sampleAttachments[0][.displayImmediately] = true
         return sample
     }
 
