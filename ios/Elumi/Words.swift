@@ -32,6 +32,7 @@ func words(_ text: String) -> [Word] {
 /// Lời gốc mà mỗi từ đều bấm được.
 struct TappableWords: View {
     let text: String
+    var colour = Color.yellow
     let onTap: (Word) -> Void
 
     var body: some View {
@@ -47,7 +48,7 @@ struct TappableWords: View {
         for word in all {
             guard let range = Range(word.range, in: text), let place = Range(range, in: out) else { continue }
             out[place].link = URL(string: "tu:\(word.id)")
-            out[place].foregroundColor = .yellow
+            out[place].foregroundColor = colour
         }
         return out
     }

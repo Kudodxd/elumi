@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var showPast = false
     @State private var showNames = false
     @State private var showRegion = false
+    @State private var showLook = false
     @State private var askKey = false
     @State private var key = ""
     @State private var picked: Picked?
@@ -44,6 +45,7 @@ struct ContentView: View {
         .sheet(isPresented: $showPast) { PastView(model: model) }
         .sheet(isPresented: $showNames) { names }
         .sheet(isPresented: $showRegion) { RegionView(picture: model.picture(covering: covering), model: model) }
+        .sheet(isPresented: $showLook) { LookView(look: $model.look) }
         .alert("Khoá \(model.engine.name)", isPresented: $askKey) {
             SecureField("Dán khoá rồi bấm Lưu", text: $key)
             Button("Lưu") { Key.save(model.engine, key.trimmingCharacters(in: .whitespacesAndNewlines)); key = "" }
@@ -68,11 +70,11 @@ struct ContentView: View {
                 ForEach(model.captions) { caption in
                     VStack(spacing: 4) {
                         if model.mode == .read || model.show != .translation {
-                            TappableWords(text: caption.original) { picked = Picked(word: $0, sentence: caption.original) }
-                                .font(.system(size: model.fontSize * 0.6))
+                            TappableWords(text: caption.original, colour: Color(Look.colour(model.look.source))) { picked = Picked(word: $0, sentence: caption.original) }
+                                .font(Font(model.look.font(model.look.size * 0.6)))
                         }
                         if model.mode == .read || model.show != .original {
-                            Text(caption.translated).font(.system(size: model.fontSize, weight: .semibold)).foregroundStyle(.white)
+                            Text(caption.translated).font(Font(model.look.font(model.look.size))).foregroundStyle(Color(Look.colour(model.look.text)))
                         }
                     }
                 }
@@ -115,7 +117,8 @@ struct ContentView: View {
             if model.engine.needsKey { Button("Nhập khoá \(model.engine.name)") { askKey = true }.font(.footnote).buttonStyle(.bordered) }
             HStack {
                 Text("Cỡ chữ")
-                Slider(value: $model.fontSize, in: 18...72)
+                Slider(value: $model.look.size, in: 18...72)
+                Button("Kiểu chữ") { showLook = true }.font(.footnote).buttonStyle(.bordered)
             }
             HStack(spacing: 12) {
                 Button(model.running ? "Dừng" : "Bắt đầu") { model.running ? model.stop() : model.start() }.fontWeight(.bold)

@@ -27,7 +27,12 @@ final class AppModel {
         ?? (FileManager.default.fileExists(atPath: LocalTranslator.file.path) ? .local : .apple) { didSet { saved.set(engine.rawValue, forKey: "engine") } }
     var language = saved.string(forKey: "language") ?? "" { didSet { saved.set(language, forKey: "language") } }
     var show = Show(rawValue: saved.string(forKey: "show") ?? "") ?? .both { didSet { saved.set(show.rawValue, forKey: "show") } }
-    var fontSize = saved.object(forKey: "fontSize") as? Double ?? 34 { didSet { saved.set(fontSize, forKey: "fontSize") } }
+    var look = saved.data(forKey: "look").flatMap { try? JSONDecoder().decode(Look.self, from: $0) } ?? Look() {
+        didSet {
+            saved.set(try? JSONEncoder().encode(look), forKey: "look")
+            pip.look = look
+        }
+    }
     /// Bảng tên, mỗi dòng một tên: “白月 = Bạch Nguyệt”. Chỉ Hy-MT3 dùng được, như bản Mac.
     var names = saved.string(forKey: "names") ?? "" {
         didSet {
@@ -49,7 +54,7 @@ final class AppModel {
     private(set) var captions: [Sentence] = []  // đang hiện
     private(set) var past: [Sentence] = []      // các câu đã qua, chỉ nằm trong bộ nhớ
     let journal = Journal()
-    @ObservationIgnored private(set) lazy var pip = Pip { [journal] in journal.add($0) }
+    @ObservationIgnored private(set) lazy var pip = Pip(look: look) { [journal] in journal.add($0) }
 
     @ObservationIgnored private var capture: ScreenCapture?
     @ObservationIgnored private var reader: Reader?

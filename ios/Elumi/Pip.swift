@@ -15,9 +15,11 @@ final class Pip: NSObject, AVPictureInPictureControllerDelegate {
     private let floating = Floating()
     private var controller: AVPictureInPictureController?
     private let note: (String) -> Void
+    private var shown = (top: "", main: "")
+    var look: Look { didSet { show(top: shown.top, main: shown.main) } }
 
-    init(note: @escaping (String) -> Void) {
-        self.note = note
+    init(look: Look, note: @escaping (String) -> Void) {
+        (self.look, self.note) = (look, note)
         super.init()
         show(top: "", main: "Phụ đề dịch sẽ hiện ở đây")
     }
@@ -55,30 +57,31 @@ final class Pip: NSObject, AVPictureInPictureControllerDelegate {
         if controller.isPictureInPictureActive { controller.stopPictureInPicture() } else { controller.startPictureInPicture() }
     }
 
-    /// top: chữ gốc, màu vàng, một dòng. main: bản dịch, màu trắng, tối đa hai dòng.
+    /// top: chữ gốc, một dòng. main: bản dịch, dài quá thì chữ tự nhỏ lại cho vừa.
     func show(top: String, main: String) {
-        guard let sample = Self.sample(draw: { Self.draw(top, main) }) else { return }
+        shown = (top, main)
+        guard let sample = Self.sample(draw: { Self.draw(top, main, look) }) else { return }
         for renderer in [layer.sampleBufferRenderer, floating.layer.sampleBufferRenderer] {
             if renderer.status == .failed { renderer.flush() }
             renderer.enqueue(sample)
         }
     }
 
-    private static func draw(_ top: String, _ main: String) {
+    private static func draw(_ top: String, _ main: String, _ look: Look) {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         style.lineBreakMode = .byTruncatingHead
         var area = CGRect(origin: .zero, size: size).insetBy(dx: 24, dy: 10)
         if !top.isEmpty {
-            NSAttributedString(string: top, attributes: [.font: UIFont.systemFont(ofSize: 38, weight: .medium), .foregroundColor: UIColor.systemYellow, .paragraphStyle: style])
+            NSAttributedString(string: top, attributes: [.font: look.font(38), .foregroundColor: Look.colour(look.source), .paragraphStyle: style])
                 .draw(with: CGRect(x: area.minX, y: area.minY, width: area.width, height: 48), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
             area = CGRect(x: area.minX, y: area.minY + 54, width: area.width, height: area.height - 54)
         }
         let wrapped = NSMutableParagraphStyle()
         wrapped.alignment = .center
-        var font: CGFloat = 76, text = NSAttributedString(), needed = CGRect.zero
+        var font = 76 * look.size / Look.normal, text = NSAttributedString(), needed = CGRect.zero
         repeat {
-            text = NSAttributedString(string: main, attributes: [.font: UIFont.systemFont(ofSize: font, weight: .semibold), .foregroundColor: UIColor.white, .paragraphStyle: wrapped])
+            text = NSAttributedString(string: main, attributes: [.font: look.font(font), .foregroundColor: Look.colour(look.text), .paragraphStyle: wrapped])
             needed = text.boundingRect(with: CGSize(width: area.width, height: .infinity), options: .usesLineFragmentOrigin, context: nil)
             font -= 6
         } while needed.height > area.height && font > 30
