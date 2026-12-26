@@ -1,0 +1,126 @@
+"""Chép lời nói thành chữ bằng Whisper large-v3-turbo, chạy trên máy qua whisper.cpp."""
+import json
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+
+import numpy as np
+
+from ..config import PROJECT_DIR
+from ..textutil import join_text
+from ..translators.local import model_path
+from .asr import LANGUAGES, Heard, SpeechError, squeeze
+from .whisper_worker import HINTS
+
+FILE = "ggml-large-v3-turbo-q8_0.bin"
+PAGE = "huggingface.co/ggerganov/whisper.cpp"
+NAMES = {code: name for name, (_, code) in LANGUAGES.items()}
+# Chú thích Whisper tự thêm khi chỉ có nhạc hoặc tiếng động, như [Music] hay （音楽）
+_NOTE = re.compile(r"\[[^]]*\]|\([^)]*\)|（[^）]*）|【[^】]*】|[♪♫]+")
+_MARKS = " 。！？!?…，、；;：:,."
+
+
+def clean(parts: list[str], code: str) -> str:
+    """Lời nói thật trong các khúc Whisper viết ra; rỗng nếu chỉ là chú thích hoặc câu mẫu nó lặp lại."""
+    text = squeeze(join_text(p.replace("\ufffd", "").replace("♪", "") for p in parts))
+    said = _NOTE.sub("", text).strip(_MARKS)
+    echoed = len(said) >= 4 and said in HINTS.get(code, "")
+    return "" if echoed or not said else text
+
+
+class WhisperModel:
+    """Cùng cách dùng với SpeechModel. Whisper nằm ở tiến trình riêng (whisper_worker.py)."""
+
+    SLOW = True
+    START_TIMEOUT, TIMEOUT = 90.0, 30.0
+
+    def __init__(self, command=None):
+        self._command = command
+        self._process = None
+        self._number = 0
+        self._lock = threading.Lock()
+
+    @property
+    def loaded(self) -> bool:
+        return self._process is not None
+
+    def missing(self) -> list[str]:
+        return [] if self._command or model_path(FILE).exists() else [FILE]
+
+    def load(self):
+        with self._lock:
+            if self._process is None:
+                self._load()
+
+    def _load(self):
+        if self.missing():
+            raise SpeechError(f"Chưa có model nghe. Cần {FILE} trong thư mục {model_path(FILE).parent}, tải từ {PAGE}.")
+        command = self._command or [sys.executable, "-m", "man_dich.speech.whisper_worker", str(model_path(FILE))]
+        self._process = p = subprocess.Popen(command, cwd=PROJECT_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                             stderr=subprocess.DEVNULL)
+        self._replies: queue.Queue = queue.Queue()
+        threading.Thread(target=self._listen, args=(p, self._replies), daemon=True).start()
+        self._wait(lambda reply: "ready" in reply, self.START_TIMEOUT)
+
+    @staticmethod
+    def _listen(process, replies):
+        for line in process.stdout:
+            replies.put(json.loads(line))
+        replies.put({"error": "đã dừng bất ngờ", "gone": True})
+
+    def _wait(self, wanted, timeout: float, stop=lambda: False) -> dict | None:
+        """Câu trả lời đang chờ, hoặc None nếu stop() báo thôi."""
+        end = time.monotonic() + timeout
+        while not stop():
+            try:
+                reply = self._replies.get(timeout=0.02)
+            except queue.Empty:
+                if time.monotonic() < end:
+                    continue
+                reply = {"error": "không trả lời", "gone": True}
+            if "error" in reply and ("id" not in reply or wanted(reply)):
+                self._close()
+                raise SpeechError(f"Không dùng được Whisper: {reply['error']}.")
+            if wanted(reply):
+                return reply
+        return None
+
+    def _send(self, message: dict, data: bytes = b""):
+        try:
+            self._process.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n" + data)
+            self._process.stdin.flush()
+        except OSError as e:
+            self._close()
+            raise SpeechError("Không dùng được Whisper: đã dừng bất ngờ.") from e
+
+    def _close(self):
+        p, self._process = self._process, None
+        if p is not None:
+            p.kill()
+            p.wait()
+
+    def unload(self):
+        with self._lock:
+            self._close()
+
+    def transcribe(self, audio: np.ndarray, language: str = "", hint: str = "", before: Heard | None = None,
+                   stop=lambda: False) -> Heard:
+        """before không dùng tới: Whisper luôn nghe lại cả câu."""
+        with self._lock:
+            if self._process is None:
+                self._load()
+            self._number += 1
+            number = self._number
+            code = LANGUAGES[language][1] if language in LANGUAGES else language
+            self._send({"id": number, "language": code, "hint": hint, "samples": len(audio)},
+                       np.asarray(audio, np.float32).tobytes())
+            reply = self._wait(lambda r: r.get("id") == number, self.TIMEOUT, stop)
+            if reply is None:
+                self._send({"stop": number})
+        if not reply or "parts" not in reply:
+            return Heard()
+        text, code = clean(reply["parts"], reply["language"]), reply["language"]
+        return Heard(text, NAMES.get(code, code) if text else "")

@@ -1,9 +1,10 @@
 """Đo phần nghe giọng nói: phát video có tiếng rồi so lời chép với phụ đề cùng ngôn ngữ.
 
-    .venv/bin/python benchmark/speech.py TEN_LUOT [--clips en-phim,kiem-ja] [--language Chinese] [--again]
+    .venv/bin/python benchmark/speech.py TEN_LUOT [--clips en-phim,kiem-ja] [--model whisper]
+        [--language Chinese] [--again]
 
---again: chép lại đúng các câu đó bằng Qwen3-ASR và Whisper lúc máy rảnh để so hai model.
-"whisper-gon" là Whisper chỉ xử lý phần có tiếng, thay vì luôn xử lý đủ 30 giây.
+--model: model nghe dùng trong app lúc phát video.
+--again: chép lại đúng các câu đó bằng cả hai model nghe lúc máy rảnh để so với nhau.
 Loa của máy được tắt tiếng trong lúc đo rồi trả lại như cũ; thêm --loud để nghe thấy.
 Tính theo chữ (CER) với tiếng Trung, Nhật, Quảng Đông, Thái; theo từ (WER) với tiếng khác. Phụ đề
 không phải lúc nào cũng khớp từng chữ với lời nói, nên tỉ lệ sai gồm cả chỗ khác nhau đó.
@@ -143,7 +144,7 @@ def open_clip(chrome, clip) -> list[str]:
 
 def listen(app, chrome, clip, args) -> dict:
     chrome.js("window.film=document.querySelector('video');film.muted=false;film.volume=1;1")
-    app.ask("speech", wait=60, engine=args.engine, language=args.language, names=args.names)
+    app.ask("speech", wait=60, engine=args.engine, model=args.model, language=args.language, names=args.names)
     for _ in range(120):
         state = app.ask("speech_state")
         if state["failed"]:
@@ -184,6 +185,7 @@ def main():
     parser.add_argument("--clips", default="en-phim,en-hoathinh,moi-en,kiem-ja")
     parser.add_argument("--start", type=float, help="thay cho giờ bắt đầu ghi trong clips.json")
     parser.add_argument("--length", type=float)
+    parser.add_argument("--model", default="qwen", choices=("qwen", "whisper"))
     parser.add_argument("--language", default="", help='tên theo model, ví dụ "Chinese"; bỏ trống là tự nhận ra')
     parser.add_argument("--names", default="")
     parser.add_argument("--engine", default="local")
@@ -208,7 +210,7 @@ def main():
             volume(was_muted)
             heard = any(e[1] == "final" for e in result["events"])
             again = {model: app.ask("again", wait=300, model=model, language=args.language)["results"]
-                     for model in ("qwen", "whisper", "whisper-gon") if args.again and heard}
+                     for model in ("qwen", "whisper") if args.again and heard}
             reports.append(report(clip, truth, result, again))
     finally:
         volume(was_muted)

@@ -14,8 +14,9 @@ from .macos import activate_app, use_accessory_mode
 from .ocr import LIVE_SIDE, SCREEN_SIDE, OcrEngine
 from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay
 from .session import LiveSession, RegionJob
-from .speech.asr import LANGUAGES, SPEECH
+from .speech.asr import LANGUAGES
 from .speech.audio import SystemAudio
+from .speech.models import SPEECH_MODELS
 from .speech.session import SpeechSession
 from .translators import ENGINES, TranslateError, make_translator, parse_names
 
@@ -88,6 +89,10 @@ class ControlWindow(QWidget):
         for engine in ENGINES.values():
             self.engine.addItem(engine.label, engine.id)
         self.engine.setCurrentIndex(self.engine.findData(settings.engine))
+        self.speech_model = QComboBox()
+        for name, (label, _) in SPEECH_MODELS.items():
+            self.speech_model.addItem(label, name)
+        self.speech_model.setCurrentIndex(self.speech_model.findData(settings.speech_model))
         self.speech_language = QComboBox()
         self.speech_language.addItem("Tự nhận ra", "")
         for name, (label, _) in LANGUAGES.items():
@@ -120,6 +125,7 @@ class ControlWindow(QWidget):
         self.names_button = QPushButton("Sửa bảng tên…")
         self.names_button.clicked.connect(self._edit_names)
         self.form.addRow("Tên riêng", self.names_button)
+        self.form.addRow("Nghe bằng", self.speech_model)
         self.form.addRow("Video nói tiếng", self.speech_language)
         self.form.addRow("Giọng nói: hiện", self.speech_show)
 
@@ -153,6 +159,7 @@ class ControlWindow(QWidget):
 
         self.target.currentIndexChanged.connect(self._apply)
         self.engine.currentIndexChanged.connect(self._apply)
+        self.speech_model.currentIndexChanged.connect(self._apply)
         self.speech_language.currentIndexChanged.connect(self._apply)
         self.speech_show.currentIndexChanged.connect(self._apply)
         self.model.editingFinished.connect(self._apply)
@@ -179,6 +186,7 @@ class ControlWindow(QWidget):
     def _apply(self):
         self.settings.target = self.target.currentData()
         self.settings.engine = self.engine.currentData()
+        self.settings.speech_model = self.speech_model.currentData()
         self.settings.speech_language = self.speech_language.currentData()
         self.settings.speech_show = self.speech_show.currentData()
         self.settings.claude_model = self.model.text().strip() or config.DEFAULT_CLAUDE_MODEL
@@ -224,14 +232,15 @@ class Controller(QObject):
     engine_ready = Signal(str, str)  # bộ dịch, lỗi nếu có
 
     def __init__(self, settings=None, capturer=None, has_permission=capture.has_permission,
-                 translator_factory=make_translator, speech_model=SPEECH, audio_factory=SystemAudio):
+                 translator_factory=make_translator, speech_models=None, audio_factory=SystemAudio):
         super().__init__()
         self.settings = settings or config.load_settings()
         self.capturer = capturer or ScreenCapturer()
         self.has_permission = has_permission
         self.translator_factory = translator_factory
-        self.speech_model, self.audio_factory = speech_model, audio_factory
-        self._speech_choice = None  # (ngôn ngữ, cách hiện) của phiên giọng nói đang chạy
+        self.speech_models = speech_models or {name: model for name, (_, model) in SPEECH_MODELS.items()}
+        self.audio_factory = audio_factory
+        self._speech_choice = None  # (model, ngôn ngữ, cách hiện) của phiên giọng nói đang chạy
         self.live_ocr = OcrEngine(LIVE_SIDE)
         self.screen_ocr = OcrEngine(SCREEN_SIDE, merge_gap=0.8)
         self._translator = None
@@ -322,10 +331,10 @@ class Controller(QObject):
 
     def _settings_changed(self):
         self._translator, error = None, ""
-        speech, wanted = self._speech_choice, (self.settings.speech_language, self.settings.speech_show)
+        speech, wanted = self._speech_choice, self._speech_wanted()
         if speech and speech != wanted:
-            self.start_speech()  # đổi ngôn ngữ nghe hoặc cách hiện thì mở lại phiên nghe
-        elif self.session and not (speech and wanted[1] == "source"):
+            self.start_speech()  # đổi model, ngôn ngữ nghe hoặc cách hiện thì mở lại phiên nghe
+        elif self.session and not (speech and self.settings.speech_show == "source"):
             # Đang dịch dở thì câu kế tiếp dùng ngay bộ dịch vừa chọn.
             try:
                 self.session.use(self._get_translator(), self.settings.target)
@@ -485,12 +494,16 @@ class Controller(QObject):
         elif not self.selectors:
             self.start_speech()
 
+    def _speech_wanted(self) -> tuple[str, str, str]:
+        s = self.settings
+        return s.speech_model, s.speech_language, s.speech_show
+
     def start_speech(self):
         """Nghe tiếng của máy, hiện lời gốc và bản dịch gần đáy màn hình đang dùng."""
         self.stop_live()
         s = self.settings
-        problem = ""
-        if missing := self.speech_model.missing():
+        model, problem = self.speech_models[s.speech_model], ""
+        if missing := model.missing():
             problem = f"Chưa có model nghe. Cần {' và '.join(missing)} trong thư mục models."
         try:
             translator = None if s.speech_show == "source" else self._get_translator()
@@ -506,9 +519,9 @@ class Controller(QObject):
         overlay.closed.connect(self.stop_live)
         overlay.pause_toggled.connect(self.toggle_pause)
         hint = " ".join(name for name, _ in parse_names(s.names))  # để nghe đúng các tên riêng
-        self.session = SpeechSession(self.audio_factory(), self.speech_model, translator, s.target,
+        self.session = SpeechSession(self.audio_factory(), model, translator, s.target,
                                      s.speech_language, hint)
-        self._speech_choice = (s.speech_language, s.speech_show)
+        self._speech_choice = self._speech_wanted()
         self.session.ready.connect(lambda: self.overlay and self.overlay.show_listening())
         self.session.heard.connect(self._speech_heard)
         self.session.translated.connect(self._speech_translated)
@@ -589,7 +602,8 @@ class Controller(QObject):
         for engine in ENGINES.values():
             if engine.release:
                 engine.release()
-        self.speech_model.unload()
+        for model in self.speech_models.values():
+            model.unload()
 
 
 def create_app(argv) -> QApplication:

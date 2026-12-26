@@ -66,10 +66,13 @@ kế tiếp dùng ngay bộ mới.
 
 ## Nghe giọng nói
 
-- Lời nói được chép bằng **Qwen3-ASR 1.7B** ngay trên máy; tiếng chỉ nằm trong bộ
-  nhớ, không ghi ra file và không gửi đi đâu. Cần hai file trong thư mục `models`,
-  tải từ https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF (2,5 GB, giấy phép
-  Apache 2.0): `Qwen3-ASR-1.7B-Q8_0.gguf` và `mmproj-Qwen3-ASR-1.7B-Q8_0.gguf`.
+- Lời nói được chép ngay trên máy; tiếng chỉ nằm trong bộ nhớ, không ghi ra file và
+  không gửi đi đâu. Chọn model trong mục "Nghe bằng", đổi được cả khi đang nghe:
+  - **Qwen3-ASR 1.7B** (mặc định, nhanh hơn): cần hai file trong thư mục `models`, tải
+    từ https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF (2,5 GB, giấy phép Apache
+    2.0): `Qwen3-ASR-1.7B-Q8_0.gguf` và `mmproj-Qwen3-ASR-1.7B-Q8_0.gguf`.
+  - **Whisper large-v3-turbo** (chậm hơn): cần file `models/ggml-large-v3-turbo-q8_0.bin`
+    tải từ https://huggingface.co/ggerganov/whisper.cpp (874 MB, giấy phép MIT).
 - Dùng chung quyền Ghi màn hình đã bật, không dùng micro. App nghe mọi tiếng của
   máy, nên hãy tắt nhạc hoặc video khác đang phát cùng lúc.
 - **Video nói tiếng**: để "Tự nhận ra", hoặc chọn hẳn ngôn ngữ nếu app nhận nhầm.
@@ -85,5 +88,5 @@ kế tiếp dùng ngay bộ mới.
   `ENGINES`.
 - Chấm điểm bằng video thật: xem `benchmark/README.md`.
 - Chạy kiểm thử: `.venv/bin/python -m pytest`. Gọi Google thật: thêm `-m network`.
-  Nghe thật bằng Qwen3-ASR với giọng đọc của macOS: thêm `-m speech_model`.
+  Nghe thật bằng Qwen3-ASR và Whisper với giọng đọc của macOS: thêm `-m speech_model`.
 - Dời thư mục hoặc chạy lại `build_app.sh` thì macOS sẽ hỏi lại quyền.

@@ -78,6 +78,11 @@ class Segmenter:
     def speaking(self) -> bool:
         return bool(self._frames)
 
+    @property
+    def quiet(self) -> float:
+        """Người nói đã ngừng bao nhiêu giây."""
+        return self._seconds(self._quiet())
+
     def current(self) -> np.ndarray:
         return np.concatenate(self._frames) if self._frames else np.zeros(0, np.float32)
 
@@ -108,7 +113,7 @@ class Segmenter:
             return None
         self._frames.append(frame)
         self._scores.append(score)
-        length, quiet = self._seconds(len(self._frames)), self._seconds(self._quiet())
+        length, quiet = self._seconds(len(self._frames)), self.quiet
         if quiet >= self.PAUSE or quiet >= self.SHORT_PAUSE and length >= self.LONG:
             return self._cut(len(self._frames), quiet)
         if length >= self.LIMIT:

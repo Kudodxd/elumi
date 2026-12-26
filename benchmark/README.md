@@ -49,6 +49,7 @@ Muốn so với bản cũ, thêm `--code COMMIT`: app chạy theo mã của comm
 
 ```bash
 .venv/bin/python benchmark/speech.py TEN_LUOT --again
+.venv/bin/python benchmark/speech.py TEN_LUOT --model whisper
 ```
 
 Phụ đề, ảnh chụp và kết quả thô nằm trong `benchmark/data`, không đưa vào Git. App chỉ chụp dải phụ đề trong cửa sổ video; có cửa sổ khác che thì bỏ khung hình đó.

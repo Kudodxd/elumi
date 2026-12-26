@@ -70,6 +70,7 @@ def parse(raw: str, language: str = "") -> tuple[str, str]:
 class SpeechModel:
     """Chỉ dùng từ một luồng; khoá chỉ để unload() không chen vào giữa chừng."""
 
+    SLOW = False  # True: một lượt nghe tốn khoảng một giây và không ngắt giữa chừng được
     CONTEXT = 2048
     REDO = 5  # số token cuối được viết lại khi nghe thêm
 
@@ -185,5 +186,3 @@ class SpeechModel:
             raise SpeechError("Model nghe gặp lỗi khi viết lời.")
         return position + len(tokens)
 
-
-SPEECH = SpeechModel()
