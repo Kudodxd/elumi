@@ -35,7 +35,7 @@ def main() -> int:
     home = Path(os.environ.get("MANDICH_HOME", config.PROJECT_DIR))
     lock = QLockFile(str(home / ".man-dich.lock"))
     if not lock.tryLock(3000):  # chờ bản cũ thoát hẳn khi vừa bấm “Thoát và mở lại”
-        print("Màn Dịch đang chạy rồi. Tìm biểu tượng 译 trên thanh menu.", file=sys.stderr)
+        print("Màn Dịch đang chạy rồi. Tìm biểu tượng màn hình đội dấu mũ trên thanh menu.", file=sys.stderr)
         return 1
 
     controller = Controller()

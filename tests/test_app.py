@@ -7,7 +7,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtTest import QTest
 
 from man_dich import capture, config
-from man_dich.app import LIVE, REGION, Controller
+from man_dich.app import LIVE, REGION, Controller, tray_icon
 from man_dich.capture import CaptureError, PermissionMissing
 from man_dich.config import Settings
 from man_dich.overlay import RegionSelector, SubtitleOverlay, fit_font, place_beside
@@ -51,6 +51,13 @@ def make(qapp):
     yield build
     for c in made:
         c.shutdown()
+
+
+def test_tray_icon_is_drawn_from_the_logo_at_retina_size(qapp):
+    icon = tray_icon()
+    image = icon.pixmap(QSize(18, 18), 2.0).toImage()
+    assert icon.isMask() and image.width() == 36
+    assert image.pixelColor(18, 4).alpha() > 200 and image.pixelColor(18, 20).alpha() == 0  # dấu mũ, lòng màn hình
 
 
 def test_live_pipeline_from_pixels_to_overlay(qapp, make):

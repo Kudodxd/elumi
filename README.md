@@ -8,7 +8,8 @@ Nhấp đúp `Màn Dịch.app`, hoặc chạy `./run.sh` trong Terminal. Nên d�
 `Màn Dịch.app`: khi đó quyền Ghi màn hình chỉ cấp cho riêng app này. Mở bằng
 Terminal thì macOS cấp quyền cho cả Terminal.
 
-App nằm trên thanh menu, biểu tượng 译, không có ở Dock.
+App nằm trên thanh menu, không có ở Dock. Biểu tượng là một màn hình đội dấu mũ, có dấu
+nặng bên dưới như chữ "ộ".
 
 Lần đầu cần bật quyền: Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Ghi màn
 hình → bật "Màn Dịch", rồi thoát và mở lại app.
@@ -32,9 +33,9 @@ hình → bật "Màn Dịch", rồi thoát và mở lại app.
   khoảng 2,5 giây để kịp bấm) rồi bấm vào một từ. Thẻ nghĩa hiện từ đó, cách đọc (pinyin
   hoặc kana) và nghĩa. Khi dịch phụ đề trực tiếp, lời gốc nằm trong video nên bấm từ trong
   bảng "Các câu đã qua". Xem mục "Nghĩa của từ" ở dưới.
-- **Các câu đã qua**: bấm ☰ trên khung phụ đề, hoặc mở từ cửa sổ app hay biểu tượng 译,
-  để xem lại lời gốc và bản dịch của câu bị lỡ. Câu nào chưa kịp dịch thì bấm "Dịch câu
-  này". App giữ 2000 câu gần nhất, chỉ trong bộ nhớ: thoát app là hết.
+- **Các câu đã qua**: bấm ☰ trên khung phụ đề, hoặc mở từ cửa sổ app hay biểu tượng trên
+  thanh menu, để xem lại lời gốc và bản dịch của câu bị lỡ. Câu nào chưa kịp dịch thì bấm
+  "Dịch câu này". App giữ 2000 câu gần nhất, chỉ trong bộ nhớ: thoát app là hết.
 - Phím tắt, dùng được cả khi video đang toàn màn hình: **⌃⌥D** dịch lại vùng cũ
   hoặc dừng, **⌃⌥P** tạm dừng hoặc dịch tiếp, **⌃⌥R** chọn vùng phụ đề mới,
   **⌃⌥V** bắt đầu hoặc dừng dịch giọng nói.
@@ -107,4 +108,5 @@ kế tiếp dùng ngay bộ mới.
 - Chấm điểm bằng video thật: xem `benchmark/README.md`.
 - Chạy kiểm thử: `.venv/bin/python -m pytest`. Gọi Google thật: thêm `-m network`.
   Nghe thật bằng Qwen3-ASR và Whisper với giọng đọc của macOS: thêm `-m speech_model`.
+- Sửa logo: sửa `man_dich/logo.svg` rồi chạy `.venv/bin/python launcher/make_icons.py`.
 - Dời thư mục hoặc chạy lại `build_app.sh` thì macOS sẽ hỏi lại quyền.
