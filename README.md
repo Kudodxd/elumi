@@ -118,8 +118,9 @@ kế tiếp dùng ngay bộ mới.
   Nghe thật bằng Qwen3-ASR và Whisper với giọng đọc của macOS: thêm `-m speech_model`.
 - Sửa logo: sửa `man_dich/logo.svg` rồi chạy `.venv/bin/python launcher/make_icons.py`.
 - Ra bản mới: sửa số trong `launcher/Info.plist` và lời giới thiệu trong `launcher/RELEASE.md`,
-  rồi `git tag v1.0 && git push origin v1.0`. GitHub đóng gói, thử và đăng bản Mac lẫn bản
-  Windows lên mục Releases (`.github/workflows`). Hai bản này có sẵn Python; `build_app.sh`
-  chỉ tạo app mở từ thư mục mã nguồn.
+  rồi `git push origin main:dong-goi`. GitHub đóng gói và thử bản Mac lẫn bản Windows. Xong
+  thì tạo thẻ `v…` ở đúng commit đó (hoặc Releases → Draft a new release), hai file cài được
+  gắn vào mục Releases. Hai bản này có sẵn Python; `build_app.sh` chỉ tạo app mở từ thư mục
+  mã nguồn.
 - Phần riêng của Windows nằm trong `man_dich/windows` và `launcher/windows`.
 - Dời thư mục hoặc chạy lại `build_app.sh` thì macOS sẽ hỏi lại quyền.

@@ -52,4 +52,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with: {name: shots-mac, path: shots, retention-days: 3}
       - uses: actions/upload-artifact@v4
-        with: {name: Elumi-mac, path: dist/Elumi-mac.zip, retention-days: 1, compression-level: 0}
+        with: {name: Elumi-mac, path: dist/Elumi-mac.zip, retention-days: 3, compression-level: 0}

@@ -1,25 +1,28 @@
-# Đẩy thẻ v… lên là đóng gói, thử rồi đăng cả hai bản: git tag v1.0 && git push origin v1.0
+# Tạo thẻ v… (hoặc bấm Publish release trên GitHub) ở đúng commit đã qua "Đóng gói" thì hai file cài
+# được gắn vào mục Releases. Không dựng lại.
 name: Phát hành
 on:
   push:
     tags: ["v*"]
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
-  windows:
-    uses: ./.github/workflows/windows.yml
-  mac:
-    uses: ./.github/workflows/mac.yml
   release:
-    needs: [windows, mac]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {pattern: Elumi-*, merge-multiple: true}
-      - run: gh release create "$GITHUB_REF_NAME" Elumi-windows.zip Elumi-mac.zip --title "Elumi ${GITHUB_REF_NAME#v}" --notes-file launcher/RELEASE.md
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: |
+          set -o pipefail
+          RUN=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$GITHUB_SHA&status=success" \
+            --jq '[.workflow_runs[] | select(.path | endswith("/build.yml"))][0].id // empty')
+          if [ -z "$RUN" ]; then echo "Commit này chưa được đóng gói và thử xong." >&2; exit 1; fi
+          gh run download "$RUN" -p 'Elumi-*' -D files
+          TITLE="Elumi ${GITHUB_REF_NAME#v}"
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$TITLE" --notes ""
+          gh release edit "$GITHUB_REF_NAME" --title "$TITLE" --notes-file launcher/RELEASE.md
+          gh release upload "$GITHUB_REF_NAME" files/*/*.zip --clobber

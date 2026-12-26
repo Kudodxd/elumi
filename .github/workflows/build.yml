@@ -1,0 +1,14 @@
+# Đẩy lên nhánh dong-goi là đóng gói và thử cả hai bản: git push origin main:dong-goi
+name: Đóng gói
+on:
+  push:
+    branches: [dong-goi]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+  mac:
+    uses: ./.github/workflows/mac.yml
