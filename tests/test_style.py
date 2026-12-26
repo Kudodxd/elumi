@@ -85,6 +85,21 @@ def test_scene_text_that_was_never_seen_with_a_subtitle_is_kept():
     assert s.select([(20, 30, 300, 55)], 1.2) == [(20, 30, 300, 55)]
 
 
+def test_upper_line_with_a_badly_detected_box_is_kept():
+    """Đo từ phim thật: khung dòng trên bị cắt cụt bên trái, hoặc cao gấp rưỡi bình thường."""
+    s = taught()
+    low = sub(560)
+    for upper in ((690, 110, 1000, 152), (500, 90, 1000, 156)):
+        assert s.select([upper, low], 1.2) == [upper, low]
+
+
+def test_scene_text_right_above_subtitles_is_dropped_from_the_second_line_on():
+    s, sign = taught(), (690, 110, 1000, 152)
+    assert s.select([sign, sub(560)], 1.2) == [sign, sub(560)]  # chưa đủ bằng chứng
+    for width in (300, 700, 440):
+        assert s.select([sign, sub(width)], 1.2) == [sub(width)]
+
+
 def frame(text, step, scene=True, x=None, y=196, size=40, fill="white", stroke="black"):
     im = Image.new("RGB", (W, H), (70 + step * 9, 80, 95))
     d = ImageDraw.Draw(im)

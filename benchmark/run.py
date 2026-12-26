@@ -167,6 +167,12 @@ def locked() -> bool:
     return bool(session.get("CGSSessionScreenIsLocked")) or bool(Quartz.CGDisplayIsAsleep(Quartz.CGMainDisplayID()))
 
 
+def idle() -> float:
+    """Số giây từ lần cuối có người chạm bàn phím hoặc chuột."""
+    return Quartz.CGEventSourceSecondsSinceLastEventType(
+        Quartz.kCGEventSourceStateHIDSystemState, Quartz.kCGAnyInputEventType)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("name")
@@ -186,7 +192,10 @@ def main():
     chrome = Chrome(page)
     try:
         time.sleep(1)
-        for clip in clips:
+        todo = [(clip, 1) for clip in clips]
+        while todo:
+            clip, attempt = todo.pop(0)
+            began = time.time()
             try:
                 if clip["set"] == "B":
                     r = play_youtube(clip, chrome, app, args.engine)
@@ -198,10 +207,17 @@ def main():
             except (RuntimeError, TimeoutError) as e:
                 print(clip["id"], "HỎNG", e, flush=True)
                 continue
-            (out / f"{clip['id']}.json").write_text(json.dumps(r, ensure_ascii=False))
             kinds = [e[1] for e in r["events"]]
+            r["touched"] = idle() < time.time() - began  # có người dùng máy trong lúc đo
+            if "blocked" in kinds and attempt < 4:
+                print(clip["id"], "bị che bởi", {e[2] for e in r["events"] if e[1] == "blocked"},
+                      "nên bỏ lượt này và chạy lại sau", flush=True)
+                time.sleep(20)
+                todo.append((clip, attempt + 1))
+                continue
+            (out / f"{clip['id']}.json").write_text(json.dumps(r, ensure_ascii=False))
             print(clip["id"], len(r["cues"]), "câu,", {k: kinds.count(k) for k in sorted(set(kinds))},
-                  f"CPU {r['cpu'] / r['wall']:.0%}", flush=True)
+                  f"CPU {r['cpu'] / r['wall']:.0%}", "có người dùng máy" if r["touched"] else "", flush=True)
     finally:
         chrome.close()
         app.close()

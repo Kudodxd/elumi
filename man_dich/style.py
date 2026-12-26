@@ -7,7 +7,9 @@ thể coi là giữa vùng. Chưa học được thì giữ nguyên mọi chữ.
 
 Bỏ nhầm phụ đề thật tệ hơn đọc thừa, nên chỉ bỏ những chữ từng hiện cùng lúc với
 một câu đúng kiểu. Chữ mới hiện mà không đúng kiểu thì vẫn giữ: đó có thể là phụ
-đề dời sang chỗ khác hoặc đổi cỡ.
+đề dời sang chỗ khác hoặc đổi cỡ. Dòng nằm sát trên hoặc dưới phụ đề cũng được giữ
+cho tới khi nó đứng yên qua hai câu khác nhau: bộ dò có lúc cắt cụt hay nới rộng
+khung của chính dòng trên phụ đề, làm nó trông lệch hẳn kiểu.
 
 Không tách được chữ của cảnh nằm sát ngay cạnh phụ đề, vì bộ dò gộp cả hai vào
 một khung.
@@ -37,6 +39,7 @@ class SubtitleStyle:
         self._samples = deque(maxlen=self.SAMPLES)
         self._frame = []
         self._scene = []  # [khung, số lần đọc chưa thấy lại]
+        self._beside = []  # [khung sát phụ đề, câu phụ đề lúc mới thấy nó, số lần đọc chưa thấy lại]
         self.known = None  # (trục giữa, cỡ chữ, đáy dòng dưới cùng)
 
     def select(self, boxes, gap: float):
@@ -45,6 +48,8 @@ class SubtitleStyle:
         if self.known is None or not self._frame:
             return self._frame
         chosen = self._match(self._frame)
+        if chosen:
+            chosen = chosen + self._other_lines(chosen)
         rest = [b for b in self._frame if b not in chosen]
         if not chosen:
             rest = [b for b in rest if any(self._same(b, old) for old, _ in self._scene)]
@@ -53,10 +58,33 @@ class SubtitleStyle:
             if age < self.REMEMBER and not any(self._same(b, old) for b in rest)]
         return [b for b in self._frame if b not in rest]
 
+    def _other_lines(self, chosen) -> list:
+        """Những dòng sát phụ đề mà _match bỏ ra, nhưng chưa có bằng chứng là chữ của cảnh."""
+        size, block = self.known[1], _union(chosen)
+        found = []
+        for b in self._frame:
+            shared = min(b[2], block[2]) - max(b[0], block[0])
+            if (b not in chosen and 0.5 < _height(b) / size < 2
+                    and max(b[1] - block[3], block[1] - b[3]) < 0.9 * size and v_overlap(b, block) < 0.4
+                    and shared > 0.5 * min(b[2] - b[0], block[2] - block[0])):
+                found.append(b)
+        for old in self._beside:
+            old[2] += 1
+        keep = []
+        for b in found:
+            old = next((o for o in self._beside if self._same(b, o[0])), None)
+            if old is None:
+                self._beside.append(old := [b, block, 0])
+            old[2] = 0
+            if self._same(block, old[1], 1.5):  # vẫn là câu phụ đề lúc mới thấy nó
+                keep.append(b)
+        self._beside = [o for o in self._beside if o[2] <= self.REMEMBER]
+        return keep
+
     @staticmethod
-    def _same(a, b) -> bool:
+    def _same(a, b, slack: float = 0.5) -> bool:
         """Cùng một chữ của cảnh, cho phép trôi nhẹ. Câu phụ đề khác thì bề rộng khác."""
-        return max(abs(x - y) for x, y in zip(a, b)) < 0.5 * _height(b)
+        return max(abs(x - y) for x, y in zip(a, b)) < slack * _height(b)
 
     def learn(self):
         """Gọi khi vừa nhận một câu mới; dùng các khung của lần đọc gần nhất."""
