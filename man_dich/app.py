@@ -2,7 +2,7 @@
 import threading
 
 from PySide6.QtCore import QObject, QRect, Qt, QUrl, Signal
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QAction, QColor, QCursor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
 
@@ -12,9 +12,12 @@ from .hotkeys import HotKeys
 from .languages import TARGETS
 from .macos import activate_app, use_accessory_mode
 from .ocr import LIVE_SIDE, SCREEN_SIDE, OcrEngine
-from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SubtitleOverlay
+from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay
 from .session import LiveSession, RegionJob
-from .translators import ENGINES, TranslateError, make_translator
+from .speech.asr import LANGUAGES, SPEECH
+from .speech.audio import SystemAudio
+from .speech.session import SpeechSession
+from .translators import ENGINES, TranslateError, make_translator, parse_names
 
 LIVE, REGION = "live", "region"
 HINTS = {
@@ -45,6 +48,7 @@ class ControlWindow(QWidget):
     stop = Signal()
     pause = Signal()
     again = Signal()
+    speech = Signal()
     changed = Signal()
 
     def __init__(self, settings: config.Settings):
@@ -57,13 +61,16 @@ class ControlWindow(QWidget):
         self.region_button = QPushButton("Dịch một vùng màn hình")
         self.again_button = QPushButton("Dịch tiếp vùng phụ đề cũ")
         self.pause_button = QPushButton()
-        self.stop_button = QPushButton("Dừng dịch phụ đề")
-        for b in (self.live_button, self.again_button, self.region_button, self.pause_button, self.stop_button):
+        self.speech_button = QPushButton("Dịch giọng nói trong video")
+        self.stop_button = QPushButton("Dừng dịch")
+        for b in (self.live_button, self.again_button, self.speech_button, self.region_button, self.pause_button,
+                  self.stop_button):
             b.setMinimumHeight(40)
         self.live_button.setDefault(True)
         self.live_button.clicked.connect(lambda: self.start.emit(LIVE))
         self.region_button.clicked.connect(lambda: self.start.emit(REGION))
         self.again_button.clicked.connect(self.again)
+        self.speech_button.clicked.connect(self.speech)
         self.pause_button.clicked.connect(self.pause)
         self.stop_button.clicked.connect(self.stop)
 
@@ -81,6 +88,16 @@ class ControlWindow(QWidget):
         for engine in ENGINES.values():
             self.engine.addItem(engine.label, engine.id)
         self.engine.setCurrentIndex(self.engine.findData(settings.engine))
+        self.speech_language = QComboBox()
+        self.speech_language.addItem("Tự nhận ra", "")
+        for name, (label, _) in LANGUAGES.items():
+            self.speech_language.addItem(label, name)
+        self.speech_language.setCurrentIndex(max(0, self.speech_language.findData(settings.speech_language)))
+        self.speech_show = QComboBox()
+        for show, label in (("both", "Lời gốc và bản dịch"), ("translation", "Chỉ bản dịch"),
+                            ("source", "Chỉ lời gốc")):
+            self.speech_show.addItem(label, show)
+        self.speech_show.setCurrentIndex(self.speech_show.findData(settings.speech_show))
         self.model = QLineEdit(settings.claude_model)
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -103,6 +120,8 @@ class ControlWindow(QWidget):
         self.names_button = QPushButton("Sửa bảng tên…")
         self.names_button.clicked.connect(self._edit_names)
         self.form.addRow("Tên riêng", self.names_button)
+        self.form.addRow("Video nói tiếng", self.speech_language)
+        self.form.addRow("Giọng nói: hiện", self.speech_show)
 
         self.privacy = QLabel()
         self.privacy.setWordWrap(True)
@@ -122,6 +141,7 @@ class ControlWindow(QWidget):
         layout.addWidget(self.permission_button)
         layout.addWidget(self.live_button)
         layout.addWidget(self.again_button)
+        layout.addWidget(self.speech_button)
         layout.addWidget(self.region_button)
         layout.addWidget(self.pause_button)
         layout.addWidget(self.stop_button)
@@ -133,6 +153,8 @@ class ControlWindow(QWidget):
 
         self.target.currentIndexChanged.connect(self._apply)
         self.engine.currentIndexChanged.connect(self._apply)
+        self.speech_language.currentIndexChanged.connect(self._apply)
+        self.speech_show.currentIndexChanged.connect(self._apply)
         self.model.editingFinished.connect(self._apply)
         self._refresh_engine()
         self.set_running(False)
@@ -144,8 +166,8 @@ class ControlWindow(QWidget):
         self.form.setRowVisible(self.names_button, engine.uses_names)
         self.key.clear()
         self.privacy.setText(
-            "Chữ được đọc và dịch ngay trên máy, không gửi đi đâu." if engine.on_device else
-            "Chữ được đọc ngay trên máy. Chỉ phần chữ đọc được, không phải hình ảnh, gửi tới "
+            "Chữ và giọng nói được đọc, nghe và dịch ngay trên máy, không gửi đi đâu." if engine.on_device else
+            "Chữ và giọng nói được đọc, nghe ngay trên máy. Chỉ phần chữ, không phải hình hay tiếng, gửi tới "
             f"{engine.name} để dịch.")
         self.adjustSize()
 
@@ -157,6 +179,8 @@ class ControlWindow(QWidget):
     def _apply(self):
         self.settings.target = self.target.currentData()
         self.settings.engine = self.engine.currentData()
+        self.settings.speech_language = self.speech_language.currentData()
+        self.settings.speech_show = self.speech_show.currentData()
         self.settings.claude_model = self.model.text().strip() or config.DEFAULT_CLAUDE_MODEL
         self._refresh_engine()
         self.changed.emit()
@@ -188,6 +212,7 @@ class ControlWindow(QWidget):
 
     def set_running(self, running: bool, paused: bool = False):
         self.live_button.setVisible(not running)
+        self.speech_button.setVisible(not running)
         self.again_button.setVisible(not running and self.settings.last_region is not None)
         self.pause_button.setText("Tiếp tục dịch" if paused else "Tạm dừng")
         self.pause_button.setVisible(running)
@@ -199,12 +224,14 @@ class Controller(QObject):
     engine_ready = Signal(str, str)  # bộ dịch, lỗi nếu có
 
     def __init__(self, settings=None, capturer=None, has_permission=capture.has_permission,
-                 translator_factory=make_translator):
+                 translator_factory=make_translator, speech_model=SPEECH, audio_factory=SystemAudio):
         super().__init__()
         self.settings = settings or config.load_settings()
         self.capturer = capturer or ScreenCapturer()
         self.has_permission = has_permission
         self.translator_factory = translator_factory
+        self.speech_model, self.audio_factory = speech_model, audio_factory
+        self._speech_choice = None  # (ngôn ngữ, cách hiện) của phiên giọng nói đang chạy
         self.live_ocr = OcrEngine(LIVE_SIDE)
         self.screen_ocr = OcrEngine(SCREEN_SIDE, merge_gap=0.8)
         self._translator = None
@@ -217,6 +244,7 @@ class Controller(QObject):
         self.window.stop.connect(self.stop_live)
         self.window.pause.connect(self.toggle_pause)
         self.window.again.connect(self.live_again)
+        self.window.speech.connect(self.start_speech)
         self.window.changed.connect(self._settings_changed)
         self.engine_ready.connect(self._engine_ready)
         self._prepared = None
@@ -226,9 +254,10 @@ class Controller(QObject):
         menu = QMenu()
         self.live_action = menu.addAction("Dịch phụ đề trực tiếp  ⌃⌥R", lambda: self.choose_region(LIVE))
         self.again_action = menu.addAction("Dịch tiếp vùng phụ đề cũ  ⌃⌥D", self.live_again)
+        self.speech_action = menu.addAction("Dịch giọng nói trong video  ⌃⌥V", self.start_speech)
         menu.addAction("Dịch một vùng màn hình", lambda: self.choose_region(REGION))
         self.pause_action = menu.addAction("Tạm dừng", self.toggle_pause)
-        self.stop_action = menu.addAction("Dừng dịch phụ đề  ⌃⌥D", self.stop_live)
+        self.stop_action = menu.addAction("Dừng dịch  ⌃⌥D", self.stop_live)
         menu.addSeparator()
         menu.addAction("Mở cửa sổ Màn Dịch", self.show_window)
         quit_action: QAction = menu.addAction("Thoát")
@@ -248,9 +277,10 @@ class Controller(QObject):
         self._prepare_engine()
 
     def enable_hotkeys(self):
-        """⌃⌥D bắt đầu hoặc dừng, ⌃⌥P tạm dừng, ⌃⌥R chọn vùng mới."""
+        """⌃⌥D bắt đầu hoặc dừng, ⌃⌥P tạm dừng, ⌃⌥R chọn vùng mới, ⌃⌥V dịch giọng nói."""
         self.hotkeys = HotKeys({"D": self.toggle_live, "P": self.toggle_pause,
-                                "R": lambda: self.selectors or self.choose_region(LIVE)})
+                                "R": lambda: self.selectors or self.choose_region(LIVE),
+                                "V": self.toggle_speech})
         if self.hotkeys.failed:
             names = ", ".join("⌃⌥" + k for k in self.hotkeys.failed)
             self.window.status.setText(f"Không dùng được phím tắt {names}: app khác đang giữ.")
@@ -292,7 +322,11 @@ class Controller(QObject):
 
     def _settings_changed(self):
         self._translator, error = None, ""
-        if self.session:  # đang dịch dở thì câu kế tiếp dùng ngay bộ dịch vừa chọn
+        speech, wanted = self._speech_choice, (self.settings.speech_language, self.settings.speech_show)
+        if speech and speech != wanted:
+            self.start_speech()  # đổi ngôn ngữ nghe hoặc cách hiện thì mở lại phiên nghe
+        elif self.session and not (speech and wanted[1] == "source"):
+            # Đang dịch dở thì câu kế tiếp dùng ngay bộ dịch vừa chọn.
             try:
                 self.session.use(self._get_translator(), self.settings.target)
             except TranslateError as e:  # ví dụ chưa có khoá: dừng, không lén dùng tiếp bộ cũ
@@ -408,11 +442,14 @@ class Controller(QObject):
         self._set_running(True)
 
     def _live_translated(self, _source: str, text: str):
+        self._translator_works()
+        if self.overlay:
+            self.overlay.show_translation(text)
+
+    def _translator_works(self):
         if not self.window.switch_button.isHidden():  # bộ dịch đã chạy lại được
             self.window.status.setText("")
             self.window.offer_google(False)
-        if self.overlay:
-            self.overlay.show_translation(text)
 
     def _live_untranslated(self, source: str, why: str):
         if ENGINES[self.settings.engine].on_device:
@@ -437,13 +474,68 @@ class Controller(QObject):
             if w:
                 w.close()
                 w.deleteLater()
-        self.session = self.overlay = self.frame = None
+        self.session = self.overlay = self.frame = self._speech_choice = None
         self._set_running(False)
+
+    # Dịch giọng nói
+
+    def toggle_speech(self):
+        if self._speech_choice:
+            self.stop_live()
+        elif not self.selectors:
+            self.start_speech()
+
+    def start_speech(self):
+        """Nghe tiếng của máy, hiện lời gốc và bản dịch gần đáy màn hình đang dùng."""
+        self.stop_live()
+        s = self.settings
+        problem = ""
+        if missing := self.speech_model.missing():
+            problem = f"Chưa có model nghe. Cần {' và '.join(missing)} trong thư mục models."
+        try:
+            translator = None if s.speech_show == "source" else self._get_translator()
+        except TranslateError as e:
+            problem = str(e)
+        if problem or not self.has_permission():
+            self.window.status.setText(problem)
+            self.show_window()
+            return
+        self.window.hide()
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        self.overlay = overlay = SpeechOverlay(screen.geometry(), s.font_size)
+        overlay.closed.connect(self.stop_live)
+        overlay.pause_toggled.connect(self.toggle_pause)
+        hint = " ".join(name for name, _ in parse_names(s.names))  # để nghe đúng các tên riêng
+        self.session = SpeechSession(self.audio_factory(), self.speech_model, translator, s.target,
+                                     s.speech_language, hint)
+        self._speech_choice = (s.speech_language, s.speech_show)
+        self.session.ready.connect(lambda: self.overlay and self.overlay.show_listening())
+        self.session.heard.connect(self._speech_heard)
+        self.session.translated.connect(self._speech_translated)
+        self.session.untranslated.connect(lambda n, source, why: self._live_untranslated(source, why))
+        self.session.failed.connect(self._live_failed)
+        overlay.show()
+        self.session.start()
+        self._set_running(True)
+
+    def _speech_heard(self, number: int, text: str, final: bool):
+        if not self.overlay:
+            return
+        if self.settings.speech_show == "both":
+            self.overlay.show_source(number, text, final)
+        elif self.settings.speech_show == "source" and text:
+            self.overlay.show_speech(number, text, final)
+
+    def _speech_translated(self, number: int, text: str, final: bool):
+        self._translator_works()
+        if self.overlay:
+            self.overlay.show_speech(number, text, final)
 
     def _set_running(self, running: bool):
         paused = running and self.session.paused
         self.window.set_running(running, paused)
         self.live_action.setEnabled(not running)
+        self.speech_action.setEnabled(not running)
         self.again_action.setEnabled(not running and self.settings.last_region is not None)
         self.pause_action.setText(("Tiếp tục dịch" if paused else "Tạm dừng") + "  ⌃⌥P")
         self.pause_action.setEnabled(running)
@@ -487,13 +579,17 @@ class Controller(QObject):
     def shutdown(self):
         if self.hotkeys:
             self.hotkeys.close()
+        session = self.session
         self.stop_live()
+        if isinstance(session, SpeechSession):
+            session.stop(2.0)
         self.close_in_place()
         self._close_selectors()
         self.tray.hide()
         for engine in ENGINES.values():
             if engine.release:
                 engine.release()
+        self.speech_model.unload()
 
 
 def create_app(argv) -> QApplication:

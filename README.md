@@ -21,8 +21,12 @@ hình → bật "Màn Dịch", rồi thoát và mở lại app.
 - **Dịch tiếp vùng phụ đề cũ**: dùng lại vùng của lần trước, không phải kéo chọn.
 - **Dịch một vùng màn hình**: kéo chuột bao quanh vùng cần dịch. Bản dịch đè lên
   chữ gốc. Bấm chuột hoặc Esc để đóng.
+- **Dịch giọng nói trong video**: nghe tiếng đang phát trên máy, không cần phụ đề
+  và không phải kéo chọn vùng. Dòng vàng là lời gốc viết bằng chính ngôn ngữ đang
+  nói, dòng trắng bên dưới là bản dịch. Xem mục "Nghe giọng nói" ở dưới.
 - Phím tắt, dùng được cả khi video đang toàn màn hình: **⌃⌥D** dịch lại vùng cũ
-  hoặc dừng, **⌃⌥P** tạm dừng hoặc dịch tiếp, **⌃⌥R** chọn vùng phụ đề mới.
+  hoặc dừng, **⌃⌥P** tạm dừng hoặc dịch tiếp, **⌃⌥R** chọn vùng phụ đề mới,
+  **⌃⌥V** bắt đầu hoặc dừng dịch giọng nói.
 
 Sau vài câu đầu, app nhận ra cỡ chữ và vị trí của phụ đề rồi bỏ qua chữ có sẵn
 trong cảnh phim. Chữ của cảnh nằm sát ngay cạnh phụ đề thì vẫn có thể bị đọc lẫn.
@@ -60,6 +64,20 @@ báo lỗi, không tự chuyển sang dịch vụ khác. Nếu bộ dịch trên
 có nút chuyển sang Google để bạn tự quyết. Đổi bộ dịch lúc đang dịch phụ đề thì câu
 kế tiếp dùng ngay bộ mới.
 
+## Nghe giọng nói
+
+- Lời nói được chép bằng **Qwen3-ASR 1.7B** ngay trên máy; tiếng chỉ nằm trong bộ
+  nhớ, không ghi ra file và không gửi đi đâu. Cần hai file trong thư mục `models`,
+  tải từ https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF (2,5 GB, giấy phép
+  Apache 2.0): `Qwen3-ASR-1.7B-Q8_0.gguf` và `mmproj-Qwen3-ASR-1.7B-Q8_0.gguf`.
+- Dùng chung quyền Ghi màn hình đã bật, không dùng micro. App nghe mọi tiếng của
+  máy, nên hãy tắt nhạc hoặc video khác đang phát cùng lúc.
+- **Video nói tiếng**: để "Tự nhận ra", hoặc chọn hẳn ngôn ngữ nếu app nhận nhầm.
+- **Giọng nói: hiện**: lời gốc và bản dịch, chỉ bản dịch, hoặc chỉ lời gốc.
+- Tên trong "Sửa bảng tên…" cũng giúp app nghe đúng tên riêng.
+- Lần đầu cần công cụ Swift của Xcode để biên dịch phần lấy tiếng.
+- Tắt chế độ này thì model nghe được đóng để trả lại bộ nhớ.
+
 ## Dành cho người sửa code
 
 - Thêm ngôn ngữ đích: thêm một dòng trong `man_dich/languages.py`.
@@ -67,4 +85,5 @@ kế tiếp dùng ngay bộ mới.
   `ENGINES`.
 - Chấm điểm bằng video thật: xem `benchmark/README.md`.
 - Chạy kiểm thử: `.venv/bin/python -m pytest`. Gọi Google thật: thêm `-m network`.
+  Nghe thật bằng Qwen3-ASR với giọng đọc của macOS: thêm `-m speech_model`.
 - Dời thư mục hoặc chạy lại `build_app.sh` thì macOS sẽ hỏi lại quyền.

@@ -7,7 +7,7 @@ import ctypes
 import ctypes.util
 
 CONTROL, OPTION = 0x1000, 0x0800
-KEYS = {"D": 2, "P": 35, "R": 15}  # mã phím theo vị trí trên bàn phím
+KEYS = {"D": 2, "P": 35, "R": 15, "V": 9}  # mã phím theo vị trí trên bàn phím
 _KEYBOARD, _PRESSED = int.from_bytes(b"keyb", "big"), 5
 _DIRECT, _HOTKEY_ID = int.from_bytes(b"----", "big"), int.from_bytes(b"hkid", "big")
 _SIGNATURE = int.from_bytes(b"MDch", "big")

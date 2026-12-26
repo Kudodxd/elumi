@@ -1,4 +1,4 @@
-"""Cửa sổ Chrome riêng để phát video: hồ sơ tạm, tắt tiếng, chỉ điều khiển từ máy này."""
+"""Cửa sổ Chrome riêng để phát video: hồ sơ tạm, chỉ điều khiển từ máy này. Tắt tiếng trừ khi đo giọng nói."""
 import base64
 import json
 import os
@@ -21,10 +21,11 @@ def _pages():
 
 
 class Chrome:
-    def __init__(self, url: str):
+    def __init__(self, url: str, sound: bool = False):
         PROFILE.mkdir(parents=True, exist_ok=True)
         self.process = subprocess.Popen(
-            [BINARY, f"--user-data-dir={PROFILE}", "--no-first-run", "--no-default-browser-check", "--mute-audio",
+            [BINARY, f"--user-data-dir={PROFILE}", "--no-first-run", "--no-default-browser-check",
+             *(() if sound else ("--mute-audio",)),
              f"--remote-debugging-port={PORT}", "--remote-debugging-address=127.0.0.1", "--lang=en",
              "--autoplay-policy=no-user-gesture-required", "--window-position=120,60", "--window-size=1120,780",
              f"--app={url}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -1,0 +1,250 @@
+"""Nghe, chép lời và dịch liên tục, chạy ngoài luồng giao diện.
+
+Ba luồng: nghe và cắt câu, chép lời, dịch. Câu đang nói dở được chép và dịch dần;
+nói xong thì chép lại lần cuối rồi dịch cả câu. Câu đã nói xong luôn được làm trước
+câu đang nói dở, nên khi máy bận thì chỉ mất phần hiện dần chứ không mất câu.
+"""
+import threading
+import time
+from collections import deque
+
+from PySide6.QtCore import QObject, Signal
+
+from ..capture import CaptureError, PermissionMissing
+from ..translators import TranslateError
+from .asr import Heard, SpeechError
+from .audio import Steady
+from .segment import RATE, Segmenter
+
+_STOPS = "。！？!?…，、；;：:,."
+
+
+def settled(old: str, new: str) -> str:
+    """Phần đầu câu mà hai lần chép liền nhau đều giống nhau, cắt tại dấu câu.
+
+    Chỉ dịch phần này khi người ta còn đang nói, để bản dịch không nhảy liên tục.
+    """
+    same = 0
+    for a, b in zip(old, new):
+        if a != b:
+            break
+        same += 1
+    for i in range(same, 0, -1):
+        inside = new[i - 1] in ".,:" and i < len(new) and not new[i].isspace()  # như 3.5 hay 10:30
+        if new[i - 1] in _STOPS and not inside:
+            return new[:i].strip()
+    return ""
+
+
+class SpeechSession(QObject):
+    ready = Signal()                      # đã mở xong model, bắt đầu nghe
+    heard = Signal(int, str, bool)        # số thứ tự câu, lời gốc, đã nói xong chưa
+    translated = Signal(int, str, bool)   # số thứ tự câu, bản dịch, đã nói xong chưa
+    untranslated = Signal(int, str, str)  # số thứ tự câu, lời gốc, lý do
+    failed = Signal(str, bool)            # thông báo, có phải dừng hẳn không
+
+    STEP = 0.8        # câu đang nói dài thêm chừng này giây thì chép lại
+    FIRST = 0.8       # nói được chừng này giây thì chép lần đầu
+    REST = 1.0        # nghỉ giữa hai lần chép dở, tính theo thời gian của lần chép trước
+    BACKLOG = 25.0    # giây tiếng chờ chép tối đa, quá thì bỏ câu cũ nhất
+    WAITING = 2       # số câu chờ dịch tối đa
+    SHORT = 2.0       # câu ngắn hơn thì model dễ nhận nhầm ngôn ngữ
+
+    def __init__(self, source, model, translator, target: str, language: str = "", hint: str = "", segmenter=None):
+        super().__init__()
+        self.source, self.model, self.translator, self.target = source, model, translator, target
+        self.language, self.hint = language, hint
+        self.segmenter = segmenter
+        self.probe = lambda kind, **data: None  # phần chấm điểm gắn vào đây
+        self._stop, self._paused = threading.Event(), threading.Event()
+        self._cond = threading.Condition()
+        self._done = 0                    # số câu đã nói xong
+        self._spoken: deque = deque()     # (số thứ tự, câu, lúc nói xong) chờ chép
+        self._live = None                 # (số thứ tự, tiếng) của câu đang nói
+        self._finals: deque = deque(maxlen=self.WAITING)
+        self._draft = None                # (số thứ tự, phần đã chắc) của câu đang nói
+        self._history: deque[str] = deque(maxlen=3)
+        self._votes: deque[str] = deque(maxlen=3)
+        self._threads = [threading.Thread(target=t, name=n, daemon=True) for t, n in (
+            (self._listen, "nghe"), (self._write, "chep-loi"), (self._translate, "dich-loi"))]
+
+    def start(self):
+        for t in self._threads:
+            t.start()
+
+    def stop(self, timeout: float = 0.0):
+        self._stop.set()
+        with self._cond:
+            self._cond.notify_all()
+        for t in self._threads:
+            if timeout and t.is_alive():
+                t.join(timeout)
+
+    @property
+    def paused(self) -> bool:
+        return self._paused.is_set()
+
+    def pause(self):
+        self._paused.set()
+
+    def resume(self):
+        self._paused.clear()
+
+    def use(self, translator, target: str):
+        """Đổi bộ dịch hoặc ngôn ngữ đích từ câu kế tiếp."""
+        with self._cond:
+            self.translator, self.target = translator, target
+
+    def _emit(self, signal, *args):
+        if not self._stop.is_set():
+            signal.emit(*args)
+
+    # Nghe
+
+    def _listen(self):
+        try:
+            self.segmenter = self.segmenter or Segmenter()
+            self.source.start()
+            steady = Steady(self.source)
+            while not self._stop.is_set():
+                samples = steady.read(0.1)
+                if self._paused.is_set():
+                    self._finish_sentence()
+                elif len(samples):
+                    self._take(self.segmenter.feed(samples))
+        except PermissionMissing as e:
+            self._emit(self.failed, str(e), True)
+        except CaptureError as e:
+            self._emit(self.failed, str(e), True)
+        except Exception as e:
+            self._emit(self.failed, f"Lỗi khi nghe tiếng: {e}", True)
+        finally:
+            self.source.stop()
+
+    def _finish_sentence(self):
+        if self.segmenter.speaking:
+            self._take(self.segmenter.finish())
+
+    def _take(self, utterances):
+        now, dropped = time.monotonic(), 0
+        with self._cond:
+            for u in utterances:
+                self._done += 1
+                self._spoken.append((self._done, u, now - (self.segmenter.now - u.ended)))
+            while len(self._spoken) > 1 and sum(u.seconds for _, u, _ in self._spoken) > self.BACKLOG:
+                self._spoken.popleft()
+                dropped += 1
+            self._live = (self._done + 1, self.segmenter.current()) if self.segmenter.speaking else None
+            self._cond.notify_all()
+        if dropped:
+            self._emit(self.failed, "Máy chép lời không kịp nên đã bỏ một câu.", False)
+
+    # Chép lời
+
+    def _write(self):
+        try:
+            self.model.load()
+            self._emit(self.ready)
+            self._write_loop()
+        except SpeechError as e:
+            self._emit(self.failed, str(e), True)
+        except Exception as e:
+            self._emit(self.failed, f"Lỗi khi chép lời: {e}", True)
+        finally:
+            self.model.unload()  # trả lại khoảng 3 GB bộ nhớ
+
+    def _write_loop(self):
+        number, length, passes, last, rest_until = 0, 0, 0, Heard(), 0.0  # về lần chép dở gần nhất
+
+        def due() -> bool:
+            if self._live is None or time.monotonic() < rest_until:
+                return False
+            n, audio = self._live
+            return len(audio) >= (length + self.STEP * RATE if n == number else self.FIRST * RATE)
+
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._stop.is_set() or self._spoken or due())
+                if self._stop.is_set():
+                    return
+                job = self._spoken.popleft() if self._spoken else None
+                live = self._live
+            started = time.monotonic()
+            if job:
+                n, utterance, ended = job
+                heard = self._transcribe(utterance.audio)
+                if self._stop.is_set():
+                    return
+                if heard.language and utterance.seconds >= self.SHORT:
+                    self._votes.append(heard.language)
+                self._emit(self.heard, n, heard.text, True)
+                self.probe("final", number=n, text=heard.text, language=heard.language, seconds=utterance.seconds,
+                           cost=time.monotonic() - started, lag=time.monotonic() - ended)
+                self._send(n, heard, True)
+                continue
+            n, audio = live
+            if n != number:
+                number, passes, last = n, 0, Heard()
+            # Vài lần đầu chép lại từ đầu, vì lúc mới nghe một hai tiếng model hay đoán sai.
+            heard = self._transcribe(audio, last if passes >= 2 else None)
+            cost = time.monotonic() - started
+            length, passes, rest_until = len(audio), passes + 1, time.monotonic() + cost * self.REST
+            if heard.text and not self._stop.is_set():
+                self._emit(self.heard, n, heard.text, False)
+                self.probe("partial", number=n, text=heard.text, seconds=len(audio) / RATE, cost=cost)
+                if sure := settled(last.text, heard.text):
+                    self._send(n, Heard(sure, heard.language), False)
+            last = heard
+
+    def _transcribe(self, audio, before=None) -> Heard:
+        language = self.language
+        if not language and len(audio) < self.SHORT * RATE and len(self._votes) >= 2 and len(set(self._votes)) == 1:
+            language = self._votes[0]
+        return self.model.transcribe(audio, language, self.hint, before, self._stop.is_set)
+
+    # Dịch
+
+    def _send(self, number: int, heard: Heard, final: bool):
+        if self.translator is None or not heard.text:
+            return
+        with self._cond:
+            if final:
+                self._finals.append((number, heard))
+                if self._draft and self._draft[0] <= number:
+                    self._draft = None
+            else:
+                self._draft = (number, heard)
+            self._cond.notify_all()
+
+    def _translate(self):
+        shown = (0, "")  # phần dịch dở gần nhất, để khỏi dịch lại y hệt
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._stop.is_set() or self._finals or self._draft)
+                if self._stop.is_set():
+                    return
+                final = bool(self._finals)
+                if final:
+                    number, heard = self._finals.popleft()
+                else:
+                    (number, heard), self._draft = self._draft, None
+                translator, target = self.translator, self.target
+            if translator is None or not final and shown == (number, heard.text):
+                continue
+            started = time.monotonic()
+            try:
+                if heard.code == target.split("-")[0]:
+                    result = heard.text  # đã đúng ngôn ngữ cần, chỉ chép lại
+                else:
+                    context = tuple(h for h in self._history if h != heard.text)
+                    result = translator.translate([heard.text], target, context)[0]
+                self._emit(self.translated, number, result, final)
+                self.probe("translated", number=number, source=heard.text, text=result, final=final,
+                           cost=time.monotonic() - started)
+            except TranslateError as e:
+                self._emit(self.untranslated, number, heard.text, str(e))
+            except Exception as e:
+                self._emit(self.untranslated, number, heard.text, f"Lỗi khi dịch: {e}")
+            shown = (number, heard.text)
+            if final:
+                self._history.append(heard.text)

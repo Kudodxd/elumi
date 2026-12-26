@@ -6,6 +6,8 @@ lên thì bỏ khung hình đó và ghi lại, không chụp cửa sổ khác.
 import json
 import os
 import resource
+import struct
+import subprocess
 import threading
 import time
 
@@ -18,7 +20,7 @@ from man_dich.config import PROJECT_DIR, Settings
 from man_dich.textutil import lines_to_text
 from man_dich.translators import ENGINES, make_translator
 
-from .common import RUNS
+from .common import DATA, HERE, RUNS
 
 
 def blocker(r: Rect, chrome: int) -> str | None:
@@ -157,6 +159,91 @@ class Bench:
             self.reply(times=times, events=self.events)
 
         threading.Thread(target=work, daemon=True).start()
+
+
+    # Giọng nói
+
+    def do_speech(self, cmd):
+        """Dịch giọng nói như người dùng bấm nút. Tiếng chỉ giữ trong bộ nhớ để chép lại bằng model khác."""
+        s, c = self.c.settings, self.c
+        s.engine, s.speech_language, s.speech_show, s.names = cmd["engine"], cmd["language"], "both", cmd["names"]
+        if ENGINES[s.engine].prepare:
+            ENGINES[s.engine].prepare()
+        self.events, self.spoken, self.loudest, c._translator = [], [], 0.0, None
+        c.start_speech()
+        session = c.session
+        if session is None:
+            raise RuntimeError(c.window.status.text())
+        take, read = session._take, session.source.read
+
+        def logged_take(utterances):
+            self.spoken += [u.audio for u in utterances]
+            take(utterances)
+
+        def logged_read(timeout):
+            samples = read(timeout)
+            if len(samples):
+                self.loudest = max(self.loudest, float(abs(samples).max()))
+            return samples
+
+        session._take, session.source.read = logged_take, logged_read
+        session.probe = lambda kind, **data: self.log(kind, data)
+        session.ready.connect(lambda: self.log("ready"))
+        session.failed.connect(lambda m, fatal: self.log("failed", m, fatal))
+        self.started, self.cpu = time.time(), cpu_seconds()
+        self.reply(code=str(PROJECT_DIR))
+
+    def do_speech_state(self, cmd):
+        self.reply(kinds=[e[1] for e in self.events], loudest=self.loudest,
+                   failed=[e[2] for e in self.events if e[1] == "failed"])
+
+    def do_speech_stop(self, cmd):
+        wall, cpu = time.time() - self.started, cpu_seconds() - self.cpu
+        self.c.stop_live()
+        self.reply(events=self.events, wall=wall, cpu=cpu, loudest=self.loudest,
+                   memory=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+
+    def do_again(self, cmd):
+        """Chép lại đúng các câu vừa nghe, lúc máy rảnh, bằng Qwen3-ASR hoặc Whisper."""
+        me, spoken = self.id, self.spoken
+
+        def work():
+            try:
+                results = list((whisper if cmd["model"] == "whisper" else self.qwen)(spoken, cmd["language"]))
+                self.id = me
+                self.reply(results=results)
+            except Exception as e:
+                self.id = me
+                self.reply(error=repr(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def qwen(self, spoken, language):
+        model = self.c.speech_model
+        model.load()
+        model.transcribe(spoken[0], language)  # lần đầu còn khởi động, không tính giờ
+        for audio in spoken:
+            t = time.time()
+            heard = model.transcribe(audio, language)
+            yield {"text": heard.text, "seconds": len(audio) / 16000, "cost": time.time() - t}
+        model.unload()
+
+
+def whisper(spoken, language):
+    """Whisper chạy ở môi trường Python riêng; tiếng đi qua ống dẫn, không ghi ra file."""
+    python = DATA / "whisper-venv" / "bin" / "python"
+    p = subprocess.Popen([str(python), str(HERE / "whisper.py"), language], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        for i, audio in enumerate([spoken[0], *spoken]):
+            p.stdin.write(struct.pack("<I", len(audio)) + audio.tobytes())
+            p.stdin.flush()
+            answer = json.loads(p.stdout.readline())
+            if i:
+                yield {**answer, "seconds": len(audio) / 16000}
+    finally:
+        p.stdin.close()
+        p.wait(20)
 
 
 def install(controller):

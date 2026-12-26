@@ -32,3 +32,11 @@ def test_chrf_known_values():
     assert chrf([("abc", "xyz")]) == 0
     # Tính tay: 1-gram 2/3 và 2-gram 1/2, bằng nhau ở hai phía, 3-gram 0.
     assert chrf([("abc", "abd")]) == pytest.approx(100 * (2 / 3 + 1 / 2 + 0) / 3)
+
+
+def test_speech_errors_are_counted_per_line_and_ignore_talk_outside_the_truth():
+    from speech import align
+
+    lines = align(["你好吗", "我辞职", "再见"], "前面你好马我要辞职再见后面")
+    assert [ln["errors"] for ln in lines] == [1, 1, 0]
+    assert lines[2]["heard"] == "再见"
