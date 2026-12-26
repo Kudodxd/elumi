@@ -1,1 +1,1 @@
-"""Màn Dịch: dịch phụ đề và chữ trên màn hình."""
+"""Elumi: dịch phụ đề và chữ trên màn hình."""

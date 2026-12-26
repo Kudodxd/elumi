@@ -1,6 +1,6 @@
-# Chấm điểm Màn Dịch
+# Chấm điểm Elumi
 
-Phát các đoạn video có phụ đề tiếng nước ngoài, cho Màn Dịch dịch trực tiếp như khi dùng thật, rồi đếm kết quả.
+Phát các đoạn video có phụ đề tiếng nước ngoài, cho Elumi dịch trực tiếp như khi dùng thật, rồi đếm kết quả.
 
 ## Mức đạt (ghi trước khi chạy lần đầu)
 
@@ -35,7 +35,7 @@ Phát các đoạn video có phụ đề tiếng nước ngoài, cho Màn Dịch
 
 ## Chạy
 
-Đừng để cửa sổ khác đè lên cửa sổ video trong lúc chạy: đoạn bị che sẽ bị bỏ và chạy lại. Màn Dịch đang mở để dùng thì cứ để đó.
+Đừng để cửa sổ khác đè lên cửa sổ video trong lúc chạy: đoạn bị che sẽ bị bỏ và chạy lại. Elumi đang mở để dùng thì cứ để đó.
 
 ```bash
 .venv/bin/python benchmark/fetch.py

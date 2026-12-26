@@ -19,13 +19,13 @@ def test_locate_picks_display_and_converts_to_local():
 def test_grab_without_permission_never_reaches_capture_api(monkeypatch):
     monkeypatch.setattr(capture, "has_permission", lambda: False)
     monkeypatch.setattr(capture, "_load_sck", lambda: pytest.fail("không được gọi API chụp"))
-    monkeypatch.setenv("MANDICH_HOST_APP", "Màn Dịch")
-    with pytest.raises(PermissionMissing, match="Màn Dịch"):
+    monkeypatch.setenv("MANDICH_HOST_APP", "Elumi")
+    with pytest.raises(PermissionMissing, match="Elumi"):
         ScreenCapturer().grab(Rect(0, 0, 10, 10))
 
 
 @pytest.mark.parametrize("env,expected", [
-    ({"MANDICH_HOST_APP": "Màn Dịch", "__CFBundleIdentifier": "com.apple.Terminal"}, "Màn Dịch"),
+    ({"MANDICH_HOST_APP": "Elumi", "__CFBundleIdentifier": "com.apple.Terminal"}, "Elumi"),
     ({"__CFBundleIdentifier": "com.apple.Terminal"}, "Terminal"),
     ({"__CFBundleIdentifier": "org.unknown"}, "ứng dụng đã dùng để chạy run.sh"),
 ])

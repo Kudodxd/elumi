@@ -45,16 +45,16 @@ jobs:
         with: {name: llama, path: llama}
       - name: Đóng gói
         run: |
-          python launcher/windows/build.py llama ManDich
-          7z a -tzip -mx=7 ManDich-windows.zip ManDich | Select-Object -Last 3
-          (Get-Item ManDich-windows.zip).Length / 1MB
+          python launcher/windows/build.py llama Elumi
+          7z a -tzip -mx=7 Elumi-windows.zip Elumi | Select-Object -Last 3
+          (Get-Item Elumi-windows.zip).Length / 1MB
       # Thử trên một bản giải nén ở thư mục có dấu, như trên máy người dùng
       - name: Chuẩn bị thử
         run: |
-          7z x ManDich-windows.zip "-oD:\Thử nghiệm" | Select-Object -Last 2
+          7z x Elumi-windows.zip "-oD:\Thử nghiệm" | Select-Object -Last 2
           python -m pip install -q --target testlibs pytest pillow
           New-Item -ItemType Directory shots | Out-Null
-          $app = "D:\Thử nghiệm\ManDich"
+          $app = "D:\Thử nghiệm\Elumi"
           "MANDICH_APP=$app" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "PYTHONPATH=$pwd\testlibs" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "MANDICH_SHOTS=$pwd\shots" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
@@ -64,11 +64,12 @@ jobs:
       - name: Loa ảo
         if: "!cancelled()"
         uses: LABSN/sound-ci-helpers@v1
-      - name: Tải model bằng file kèm theo
+      - name: Tải model như khi bấm nút trong app
         if: "!cancelled()"
         run: |
-          cmd /c "$env:MANDICH_APP\Tai model.bat" 1
           "MANDICH_REAL_MODELS=$env:MANDICH_APP\models" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $env:MANDICH_MODELS = "$env:MANDICH_APP\models"
+          & "$env:MANDICH_APP\python\python.exe" launcher/get_models.py
       - name: Thử với màn hình, loa và model thật
         if: "!cancelled()"
         env: {QT_QPA_PLATFORM: windows}
@@ -77,7 +78,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with: {name: shots, path: shots, retention-days: 3}
       - uses: actions/upload-artifact@v4
-        with: {name: ManDich-windows, path: ManDich-windows.zip, retention-days: 1, compression-level: 0}
+        with: {name: Elumi-windows, path: Elumi-windows.zip, retention-days: 1, compression-level: 0}
 
   release:
     if: inputs.release != ''
@@ -87,8 +88,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: {name: ManDich-windows}
-      - run: gh release create "$TAG" ManDich-windows.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "Giải nén, đọc Huong dan.txt."
+        with: {name: Elumi-windows}
+      - run: gh release create "$TAG" Elumi-windows.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "Giải nén, đọc Huong dan.txt."
         env:
           TAG: ${{ inputs.release }}
           GH_TOKEN: ${{ github.token }}

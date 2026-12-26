@@ -50,7 +50,7 @@ def permission_message() -> str:
     return (
         f"Chưa có quyền Ghi màn hình nên chưa đọc được chữ. Mở Cài đặt hệ thống → "
         f"Quyền riêng tư & Bảo mật → Ghi màn hình, bật “{host_app_name()}”, "
-        f"rồi thoát và mở lại Màn Dịch."
+        f"rồi thoát và mở lại Elumi."
     )
 
 

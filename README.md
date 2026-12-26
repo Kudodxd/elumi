@@ -1,18 +1,18 @@
-# Màn Dịch
+# Elumi
 
 Đọc chữ trên màn hình Mac và dịch sang tiếng Việt (hoặc ngôn ngữ khác).
 
 ## Mở app
 
-Nhấp đúp `Màn Dịch.app`, hoặc chạy `./run.sh` trong Terminal. Nên dùng
-`Màn Dịch.app`: khi đó quyền Ghi màn hình chỉ cấp cho riêng app này. Mở bằng
+Nhấp đúp `Elumi.app`, hoặc chạy `./run.sh` trong Terminal. Nên dùng
+`Elumi.app`: khi đó quyền Ghi màn hình chỉ cấp cho riêng app này. Mở bằng
 Terminal thì macOS cấp quyền cho cả Terminal.
 
 App nằm trên thanh menu, không có ở Dock. Biểu tượng là một màn hình đội dấu mũ, có dấu
 nặng bên dưới như chữ "ộ".
 
 Lần đầu cần bật quyền: Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Ghi màn
-hình → bật "Màn Dịch", rồi thoát và mở lại app.
+hình → bật "Elumi", rồi thoát và mở lại app.
 
 ## Dùng
 
@@ -44,6 +44,9 @@ hình → bật "Màn Dịch", rồi thoát và mở lại app.
   hoặc dừng, **⌃⌥P** tạm dừng hoặc dịch tiếp, **⌃⌥R** chọn vùng phụ đề mới,
   **⌃⌥V** bắt đầu hoặc dừng dịch giọng nói.
 
+Lần đầu dùng, bấm "Tải model còn thiếu" trong cửa sổ app để tải model dịch và model nghe
+(khoảng 3,9 GB). Đứt mạng thì bấm lại, app tải tiếp phần dở.
+
 Sau vài câu đầu, app nhận ra cỡ chữ và vị trí của phụ đề rồi bỏ qua chữ có sẵn
 trong cảnh phim. Chữ của cảnh nằm sát ngay cạnh phụ đề thì vẫn có thể bị đọc lẫn.
 
@@ -53,7 +56,7 @@ Chọn trong mục "Dịch bằng" của cửa sổ app.
 
 - **Hy-MT3 1.8B** (mặc định): chạy ngay trên máy, không gửi chữ đi đâu, tốn khoảng
   1,9 GB bộ nhớ. App mở sẵn model ở nền ngay khi khởi động.
-  Cần file `models/Hy-MT3-1.8B-Q4_K_M.gguf` tải từ
+  Nút tải trong app lấy file `models/Hy-MT3-1.8B-Q4_K_M.gguf` từ
   https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF (1,35 GB, giấy phép Apache 2.0).
   Bấm "Sửa bảng tên…" để quy định cách dịch tên riêng, mỗi dòng một tên, ví dụ
   `白月 = Bạch Nguyệt`.

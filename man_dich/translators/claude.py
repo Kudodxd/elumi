@@ -24,7 +24,7 @@ class ClaudeTranslator:
             try:
                 client = anthropic.Anthropic(api_key=api_key, timeout=30.0, max_retries=1)
             except anthropic.AnthropicError as e:
-                raise TranslateError("Chưa có khoá API Claude. Nhập khoá trong cửa sổ Màn Dịch.") from e
+                raise TranslateError("Chưa có khoá API Claude. Nhập khoá trong cửa sổ Elumi.") from e
         self.client = client
 
     def translate(self, texts, target, context=()):
@@ -69,7 +69,7 @@ class ClaudeTranslator:
         except anthropic.APIConnectionError as e:
             raise TranslateError("Không kết nối được Claude. Kiểm tra mạng.") from e
         except (anthropic.AnthropicError, TypeError) as e:
-            raise TranslateError("Chưa có khoá API Claude. Nhập khoá trong cửa sổ Màn Dịch.") from e
+            raise TranslateError("Chưa có khoá API Claude. Nhập khoá trong cửa sổ Elumi.") from e
 
         if response.stop_reason == "refusal":
             raise TranslateError("Claude từ chối dịch câu này.")

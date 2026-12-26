@@ -16,7 +16,7 @@ def main() -> int:
 
         start.prepare()
     elif sys.platform != "darwin":
-        print("Màn Dịch chỉ chạy trên macOS và Windows.", file=sys.stderr)
+        print("Elumi chỉ chạy trên macOS và Windows.", file=sys.stderr)
         return 1
 
     from . import capture, config
@@ -40,9 +40,9 @@ def main() -> int:
     lock = QLockFile(str(home / ".man-dich.lock"))
     if not lock.tryLock(3000):  # chờ bản cũ thoát hẳn khi vừa bấm “Thoát và mở lại”
         if sys.platform == "win32":
-            start.tell("Màn Dịch đang chạy rồi. Tìm biểu tượng màn hình đội dấu mũ ở góc phải thanh tác vụ.")
+            start.tell("Elumi đang chạy rồi. Tìm biểu tượng màn hình đội dấu mũ ở góc phải thanh tác vụ.")
         else:
-            print("Màn Dịch đang chạy rồi. Tìm biểu tượng màn hình đội dấu mũ trên thanh menu.", file=sys.stderr)
+            print("Elumi đang chạy rồi. Tìm biểu tượng màn hình đội dấu mũ trên thanh menu.", file=sys.stderr)
         return 1
 
     controller = Controller()
@@ -53,7 +53,7 @@ def main() -> int:
 
     def tick():  # cũng cho Python có dịp xử lý tín hiệu
         if launcher and os.getppid() != launcher:
-            app.quit()  # vỏ Màn Dịch.app đã bị đóng thì không chạy sót lại
+            app.quit()  # vỏ Elumi.app đã bị đóng thì không chạy sót lại
 
     ticker = QTimer()
     ticker.timeout.connect(tick)
@@ -65,7 +65,7 @@ def main() -> int:
         install(controller)
     else:
         controller.enable_hotkeys()
-    print(f"Màn Dịch đã mở (pid {os.getpid()}). Quyền Ghi màn hình: "
+    print(f"Elumi đã mở (pid {os.getpid()}). Quyền Ghi màn hình: "
           f"{'đã cấp' if controller.has_permission() else 'chưa cấp'}.", flush=True)
     return app.exec()
 

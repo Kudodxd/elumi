@@ -247,9 +247,9 @@ def test_speech_from_the_speakers_is_written_and_translated(qapp, real, tmp_path
 
 @pytest.mark.skipif(not APP, reason="chưa đóng gói")
 def test_packaged_app_opens_once(tmp_path):
-    find = lambda name: user32.FindWindowW(name, "Màn Dịch")  # noqa: E731
+    find = lambda name: user32.FindWindowW(name, "Elumi")  # noqa: E731
     env = {k: v for k, v in os.environ.items() if k not in ("QT_QPA_PLATFORM", "PYTHONPATH")} | {"MANDICH_HOME": str(tmp_path)}
-    exe, log = Path(APP) / "Man Dich.exe", tmp_path / "man-dich.log"
+    exe, log = Path(APP) / "Elumi.exe", tmp_path / "elumi.log"
     subprocess.run([str(exe)], env=env, check=True)
     end = time.monotonic() + 60
     while time.monotonic() < end and not (log.exists() and "đã mở" in log.read_text("utf-8")):

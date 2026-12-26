@@ -17,7 +17,7 @@ CODES = {"zh-CN": ("zh-hans", "zh"), "zh-TW": ("zh-hant",), "en": ("en-us", "en"
 class DeepLTranslator:
     def __init__(self, api_key: str | None, session=None, timeout: float = 10.0):
         if not api_key:
-            raise TranslateError("Chưa có khoá DeepL. Nhập khoá trong cửa sổ Màn Dịch.")
+            raise TranslateError("Chưa có khoá DeepL. Nhập khoá trong cửa sổ Elumi.")
         self._headers = {"Authorization": f"DeepL-Auth-Key {api_key}"}
         self.hosts = [FREE, MAIN] if api_key.endswith(":fx") else [MAIN, FREE]
         self.session = session or requests.Session()

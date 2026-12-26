@@ -8,7 +8,7 @@ from PySide6.QtGui import QAction, QCursor, QDesktopServices, QGuiApplication, Q
 from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
 
-from . import capture, config
+from . import capture, config, download
 from .capture import Rect
 from .history import LIMIT, HistoryPanel, Sentence
 from .languages import TARGETS
@@ -55,12 +55,13 @@ class ControlWindow(QWidget):
     speech = Signal()
     options = Signal()
     history = Signal()
+    download = Signal()
     changed = Signal()
 
     def __init__(self, settings: config.Settings):
         super().__init__()
         self.settings = settings
-        self.setWindowTitle("Màn Dịch")
+        self.setWindowTitle("Elumi")
         self.setFixedWidth(430)
 
         self.live_button = QPushButton("Dịch phụ đề trực tiếp")
@@ -150,12 +151,15 @@ class ControlWindow(QWidget):
         self.switch_button.clicked.connect(
             lambda: self.engine.setCurrentIndex(self.engine.findData("google")))
         self.switch_button.hide()
+        self.download_button = QPushButton()
+        self.download_button.clicked.connect(self.download)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
         layout.addWidget(self.permission_label)
         layout.addWidget(self.permission_button)
+        layout.addWidget(self.download_button)
         layout.addWidget(self.live_button)
         layout.addWidget(self.again_button)
         layout.addWidget(self.speech_button)
@@ -223,6 +227,13 @@ class ControlWindow(QWidget):
         self.status.setText(f"Đã lưu khoá {ENGINES[self.settings.engine].name} vào {config.KEYCHAIN}.")
         self.changed.emit()
 
+    def offer_models(self, names: list[str], downloading: bool = False):
+        """Hiện nút tải khi còn thiếu model cho bộ dịch và phần nghe đang chọn."""
+        size = download.gigabytes(sum(download.SOURCES[n].size for n in names))
+        self.download_button.setText("Dừng tải model" if downloading else f"{download.BUTTON} ({size} GB)")
+        self.download_button.setVisible(downloading or bool(names))
+        self.adjustSize()
+
     def set_permission(self, granted: bool):
         self.permission_label.setVisible(not granted)
         self.permission_button.setVisible(not granted)
@@ -263,6 +274,7 @@ class Controller(QObject):
         self.history = self.card = None  # bảng các câu đã qua và thẻ nghĩa của từ
         self.selectors = []
         self.hotkeys = None
+        self.downloader = None
 
         self.window = ControlWindow(self.settings)
         self.window.start.connect(self.choose_region)
@@ -272,13 +284,14 @@ class Controller(QObject):
         self.window.speech.connect(self.start_speech)
         self.window.options.connect(self.toggle_options)
         self.window.history.connect(self.toggle_history)
+        self.window.download.connect(self.toggle_download)
         self.window.changed.connect(self._settings_changed)
         self.engine_ready.connect(self._engine_ready)
         self.answered.connect(self._answered)
         self._prepared = None
 
         self.tray = QSystemTrayIcon(tray_icon(), self)
-        self.tray.setToolTip("Màn Dịch")
+        self.tray.setToolTip("Elumi")
         menu = QMenu()
         self.live_action = menu.addAction(f"Dịch phụ đề trực tiếp  {PREFIX}R", lambda: self.choose_region(LIVE))
         self.again_action = menu.addAction(f"Dịch tiếp vùng phụ đề cũ  {PREFIX}D", self.live_again)
@@ -288,7 +301,7 @@ class Controller(QObject):
         self.stop_action = menu.addAction(f"Dừng dịch  {PREFIX}D", self.stop_live)
         menu.addSeparator()
         menu.addAction("Các câu đã qua", self.toggle_history)
-        menu.addAction("Mở cửa sổ Màn Dịch", self.show_window)
+        menu.addAction("Mở cửa sổ Elumi", self.show_window)
         quit_action: QAction = menu.addAction("Thoát")
         quit_action.triggered.connect(QApplication.quit)
         self._menu = menu
@@ -343,8 +356,38 @@ class Controller(QObject):
             self.window.status.setText(error or f"Model {ENGINES[name].name} đã sẵn sàng.")
             self.window.offer_google(bool(error))
 
+    # Tải model
+
+    def _missing_models(self) -> list[str]:
+        return download.missing(self.settings.engine, self.settings.speech_model)
+
+    def _offer_models(self):
+        self.window.offer_models(self._missing_models(), bool(self.downloader))
+
+    def toggle_download(self):
+        if self.downloader:
+            self.downloader.stop()
+            return
+        self.downloader = download.Downloader(self._missing_models())
+        self.downloader.progressed.connect(self._downloading)
+        self.downloader.finished.connect(self._downloaded)
+        self.downloader.start()
+        self._offer_models()
+
+    def _downloading(self, done: int, total: int):
+        self.window.status.setText(f"Đang tải model: {download.gigabytes(done)} / {download.gigabytes(total)} GB")
+
+    def _downloaded(self, error: str):
+        self.downloader = None
+        self._prepared = None  # lần mở trước đã báo thiếu model
+        self._prepare_engine()
+        if error:
+            self.window.status.setText(error)
+        self._offer_models()
+
     def show_window(self):
         self.window.set_permission(self.has_permission())
+        self._offer_models()
         self.window.show()
         activate_app()
         self.window.raise_()
@@ -362,6 +405,7 @@ class Controller(QObject):
                 self.stop_live()
                 error = str(e)
         self._prepare_engine()
+        self._offer_models()
         self._save_settings()
         if error:
             self.window.status.setText(error)
@@ -495,7 +539,7 @@ class Controller(QObject):
         if ENGINES[self.settings.engine].on_device:
             self.window.status.setText(why)
             self.window.offer_google(True)
-            why += " Mở cửa sổ Màn Dịch để đổi bộ dịch."
+            why += " Mở cửa sổ Elumi để đổi bộ dịch."
         if self.overlay:
             self.overlay.show_untranslated(source, why)
 
@@ -671,7 +715,7 @@ class Controller(QObject):
         s = self.settings
         model, problem = self.speech_models[s.speech_model], ""
         if missing := model.missing():
-            problem = f"Chưa có model nghe. Cần {' và '.join(missing)} trong thư mục models.{config.GET_MODELS}"
+            problem = f"Chưa có model nghe ({', '.join(missing)}). Mở cửa sổ Elumi rồi bấm “{download.BUTTON}”."
         try:
             translator = None if s.speech_show == "source" else self._get_translator()
         except TranslateError as e:
@@ -730,7 +774,7 @@ class Controller(QObject):
     # Dịch một vùng
 
     def translate_once(self, rect: QRect, translator):
-        self.tray.setToolTip("Màn Dịch: đang dịch…")
+        self.tray.setToolTip("Elumi: đang dịch…")
         self.job = RegionJob(self.capturer, self.screen_ocr, translator,
                              Rect(rect.x(), rect.y(), rect.width(), rect.height()),
                              self.settings.target)
@@ -739,7 +783,7 @@ class Controller(QObject):
         self.job.start()
 
     def _region_done(self, rect: QRect, items):
-        self.tray.setToolTip("Màn Dịch")
+        self.tray.setToolTip("Elumi")
         if not items:
             self._region_failed("Không đọc thấy chữ nào trong vùng đã chọn.")
             return
@@ -751,7 +795,7 @@ class Controller(QObject):
         self.in_place.activateWindow()
 
     def _region_failed(self, message: str, by_translator: bool = False):
-        self.tray.setToolTip("Màn Dịch")
+        self.tray.setToolTip("Elumi")
         self.window.status.setText(message)
         self.window.offer_google(by_translator)
         self.show_window()
@@ -765,6 +809,8 @@ class Controller(QObject):
     def shutdown(self):
         if self.hotkeys:
             self.hotkeys.close()
+        if self.downloader:
+            self.downloader.stop()
         session = self.session
         self.stop_live()
         if isinstance(session, SpeechSession):
@@ -783,7 +829,7 @@ class Controller(QObject):
 
 def create_app(argv) -> QApplication:
     app = QApplication(argv)
-    app.setApplicationName("Màn Dịch")
+    app.setApplicationName("Elumi")
     app.setWindowIcon(QIcon(str(config.APP_ICON)))
     app.setQuitOnLastWindowClosed(False)
     use_accessory_mode()

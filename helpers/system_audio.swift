@@ -2,7 +2,7 @@
 //
 // stdout: mẫu Float32 liên tục, 16 kHz, một kênh, không có phần đầu.
 // stderr: từng dòng JSON, {"ready":true} khi bắt đầu nghe hoặc {"error":"…"}.
-// Dùng chung quyền Ghi màn hình của Màn Dịch, không dùng micro. Không ghi gì ra
+// Dùng chung quyền Ghi màn hình của Elumi, không dùng micro. Không ghi gì ra
 // file. stdin đóng (app đã thoát) thì chương trình tự thoát.
 import CoreMedia
 import Foundation

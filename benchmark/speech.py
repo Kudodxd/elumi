@@ -94,7 +94,7 @@ def volume(muted: bool | None = None) -> bool:
 
 
 def open_app(bundle: str) -> App:
-    """Mở bản Màn Dịch để đo. bundle: Màn Dịch.app đã có quyền, khi mã đang nằm ở một git worktree khác."""
+    """Mở bản Elumi để đo. bundle: Elumi.app đã có quyền, khi mã đang nằm ở một git worktree khác."""
     if not bundle:
         return App()
     run.APP, run.code_at = Path(bundle), lambda _: HERE.parent
@@ -171,7 +171,7 @@ def main():
     parser.add_argument("--engine", default="local")
     parser.add_argument("--again", action="store_true")
     parser.add_argument("--loud", action="store_true")
-    parser.add_argument("--app", default="", help="Màn Dịch.app của thư mục chính, khi chạy từ một git worktree")
+    parser.add_argument("--app", default="", help="Elumi.app của thư mục chính, khi chạy từ một git worktree")
     args = parser.parse_args()
     if locked():
         raise SystemExit("Màn hình đang khoá hoặc tắt nên không phát video được. Mở khoá máy rồi chạy lại.")

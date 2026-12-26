@@ -1,4 +1,4 @@
-"""Phần chạy bên trong Màn Dịch khi chấm điểm (mở app với MANDICH_BENCH=1).
+"""Phần chạy bên trong Elumi khi chấm điểm (mở app với MANDICH_BENCH=1).
 
 Chỉ chụp khi cửa sổ Chrome chấm điểm phủ kín vùng đang đo; có cửa sổ khác đè
 lên thì bỏ khung hình đó và ghi lại, không chụp cửa sổ khác.

@@ -1,4 +1,4 @@
-"""Xếp thư mục Màn Dịch cho Windows: Python riêng, thư viện, mã nguồn và file mở app. Chạy trên Windows:
+"""Xếp thư mục Elumi cho Windows: Python riêng, thư viện, mã nguồn và file mở app. Chạy trên Windows:
 
   python launcher/windows/build.py thư-mục-của-llama.sh thư-mục-ra
 """
@@ -81,7 +81,7 @@ def add_app(out: Path, llama: Path):
         shutil.copy2(path, out)
     subprocess.run(["windres", "launcher.rc", "-O", "coff", "-o", str(out / "launcher.res")], cwd=HERE, check=True)
     subprocess.run(["gcc", "-O2", "-municode", "-mwindows", "launcher.c", str(out / "launcher.res"),
-                    "-o", str(out / "Man Dich.exe")], cwd=HERE, check=True)
+                    "-o", str(out / "Elumi.exe")], cwd=HERE, check=True)
     (out / "launcher.res").unlink()
 
 

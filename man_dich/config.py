@@ -11,8 +11,7 @@ from .languages import DEFAULT_TARGET, TARGETS
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 MAC = sys.platform == "darwin"
 APP_ICON = PROJECT_DIR / "launcher" / ("AppIcon.icns" if MAC else "AppIcon.ico")
-GET_MODELS = "" if MAC else " Mở “Tai model.bat” trong thư mục app để tải."
-KEYCHAIN_SERVICE = "man-dich"
+KEYCHAIN_SERVICE = "man-dich"  # tên cũ của app: đổi thì mất các khoá đã lưu
 KEYCHAIN = "Keychain" if MAC else "Trình quản lý thông tin xác thực"  # nơi hệ điều hành giữ khoá
 # Bộ dịch cần khoá -> (tên trong Keychain, biến môi trường thay thế)
 API_KEYS = {

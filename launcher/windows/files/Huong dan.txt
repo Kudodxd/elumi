@@ -1,14 +1,14 @@
-MÀN DỊCH CHO WINDOWS
+ELUMI CHO WINDOWS
 
 Cần Windows 10 (bản 2004) hoặc Windows 11, 64 bit. Nên có card đồ hoạ rời và driver mới.
 
 CÀI
 
-1. Giải nén cả thư mục vào ổ còn trống khoảng 6 GB, ví dụ D:\ManDich.
+1. Giải nén cả thư mục vào ổ còn trống khoảng 6 GB, ví dụ D:\Elumi.
    Đừng đặt trong Program Files: app cần ghi cài đặt vào chính thư mục này.
-2. Mở "Tai model.bat" để tải model dịch và model nghe (khoảng 3,9 GB, chỉ một lần).
-   Mạng đứt thì mở lại file này, nó tải tiếp phần dở.
-3. Mở "Man Dich.exe".
+2. Mở "Elumi.exe".
+3. Trong cửa sổ Elumi, bấm "Tải model còn thiếu" để tải model dịch và model nghe
+   (khoảng 3,9 GB, chỉ một lần). Mạng đứt thì bấm lại, app tải tiếp phần dở.
 
 Lần đầu Windows có thể hiện "Windows đã bảo vệ máy tính của bạn" vì app chưa có chữ ký số.
 Bấm "Thông tin thêm" (More info), rồi "Vẫn chạy" (Run anyway).
@@ -33,5 +33,5 @@ KHÁC BẢN MAC
 
 GẶP LỖI
 
-Gửi file "man-dich.log" trong thư mục này.
+Gửi file "elumi.log" trong thư mục này.
 Gỡ app: thoát app rồi xoá cả thư mục.

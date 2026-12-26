@@ -31,25 +31,31 @@ class SystemAudio:
         self._check()
 
     def _listen(self):
-        ole32 = ctypes.WinDLL("ole32")
-        ole32.CoInitializeEx(None, 0)  # mỗi luồng dùng WASAPI phải tự mở COM
         try:
-            import soundcard  # nạp ở luồng này để phần COM của nó không đụng tới luồng giao diện
+            # Nạp ở luồng này để phần COM của nó không đụng tới luồng giao diện, và trước CoInitializeEx
+            # vì soundcard coi COM đã mở sẵn là lỗi.
+            import soundcard
 
-            self._failures = 0
-            while not self._stop.is_set():
-                try:
-                    self._listen_to(soundcard)
-                except RuntimeError:  # vừa rút tai nghe: lát sau Windows mới chuyển sang loa khác
-                    self._failures += 1
-                    if not self._ready.is_set() or self._failures > self.RETRIES:
-                        raise
-                    self._stop.wait(0.5)
+            ole32 = ctypes.WinDLL("ole32")
+            ole32.CoInitializeEx(None, 0)  # mỗi luồng dùng WASAPI phải tự mở COM
+            try:
+                self._keep_listening(soundcard)
+            finally:
+                ole32.CoUninitialize()
         except Exception as e:
             self._problem = str(e) or type(e).__name__
             self._ready.set()
-        finally:
-            ole32.CoUninitialize()
+
+    def _keep_listening(self, soundcard):
+        self._failures = 0
+        while not self._stop.is_set():
+            try:
+                self._listen_to(soundcard)
+            except RuntimeError:  # vừa rút tai nghe: lát sau Windows mới chuyển sang loa khác
+                self._failures += 1
+                if not self._ready.is_set() or self._failures > self.RETRIES:
+                    raise
+                self._stop.wait(0.5)
 
     def _listen_to(self, soundcard):
         """Nghe một loa tới khi người dùng đổi sang loa khác."""

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mở Màn Dịch. Lần đầu sẽ tự tạo môi trường và cài thư viện nếu còn thiếu.
+# Mở Elumi. Lần đầu sẽ tự tạo môi trường và cài thư viện nếu còn thiếu.
 #   ./run.sh                 mở app
 #   ./run.sh --check         xem trạng thái quyền
 #   ./run.sh --print-python  xem Python nào sẽ được dùng

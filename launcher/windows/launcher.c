@@ -11,7 +11,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE previous, PWSTR arguments, int sho
     STARTUPINFOW start = {sizeof start};
     PROCESS_INFORMATION app;
     if (!CreateProcessW(NULL, command, NULL, NULL, FALSE, 0, NULL, home, &start, &app)) {
-        MessageBoxW(NULL, L"Không mở được Màn Dịch. Hãy giải nén cả thư mục rồi mở lại.", L"Màn Dịch", MB_ICONERROR);
+        MessageBoxW(NULL, L"Không mở được Elumi. Hãy giải nén cả thư mục rồi mở lại.", L"Elumi", MB_ICONERROR);
         return 1;
     }
     AllowSetForegroundWindow(app.dwProcessId);

@@ -1,9 +1,9 @@
-"""Phát từng đoạn video, cho Màn Dịch dịch trực tiếp và ghi lại mọi sự kiện.
+"""Phát từng đoạn video, cho Elumi dịch trực tiếp và ghi lại mọi sự kiện.
 
     .venv/bin/python benchmark/run.py TEN_LUOT [--engine local] [--only id,id] [--code COMMIT]
 
 Kết quả thô nằm ở benchmark/data/runs/TEN_LUOT/<đoạn>.json. Các đoạn chạy lần
-lượt vì dùng chung một màn hình. Màn Dịch đang mở để dùng vẫn cứ để mở: phần chấm
+lượt vì dùng chung một màn hình. Elumi đang mở để dùng vẫn cứ để mở: phần chấm
 điểm là một bản chạy riêng. --code chạy app theo một commit cũ mà không đụng tới
 thư mục man_dich hiện tại.
 """
@@ -24,7 +24,7 @@ from chrome import Chrome
 from common import CLIPS, DATA, HERE, RUNS, parse_srt, window
 from youtube import open_video, seek, strip_box
 
-APP = HERE.parent / "Màn Dịch.app"
+APP = HERE.parent / "Elumi.app"
 STRIP = (0.70, 0.29)  # dải phụ đề: bắt đầu ở 70% chiều cao khung hình, cao 29%
 
 
@@ -61,7 +61,7 @@ class App:
         time.sleep(4)
         self.pids = app_pids() - before
         if len(self.pids) != 1:
-            raise SystemExit(f"Không mở được bản Màn Dịch để chấm điểm: {self.pids}")
+            raise SystemExit(f"Không mở được bản Elumi để chấm điểm: {self.pids}")
 
     def ask(self, op: str, wait: float = 20, **data):
         me = str(time.time())
