@@ -237,8 +237,8 @@ class RegionSelector(_Floating):
 class RegionFrame(_Floating):
     """Viền quanh vùng đang theo dõi. Kéo cạnh hoặc góc để đổi kích cỡ vùng.
 
-    Chỉ dải sát viền nhận chuột. Bên trong để trong suốt hẳn: macOS cho chuột bấm
-    xuyên qua những điểm như vậy, nên video phía sau vẫn dùng được.
+    Chỉ dải sát viền nhận chuột, nên vẫn bấm được vào video ở bên trong. Phải cắt cửa sổ
+    bằng mặt nạ: để trong suốt thôi thì macOS vẫn giao chuột cho cửa sổ của Qt.
     """
 
     resized = Signal(QRect, bool)  # vùng mới, đã thả chuột chưa
@@ -246,7 +246,7 @@ class RegionFrame(_Floating):
 
     def __init__(self, region: QRect):
         super().__init__()
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus)  # kéo xong, phím cách vẫn về trình phát video
         self.setMouseTracking(True)
         self._pull = None  # (cạnh đang kéo, chỗ nhấn chuột, vùng lúc nhấn)
         self._surround(region)
@@ -254,6 +254,8 @@ class RegionFrame(_Floating):
     def _surround(self, region: QRect):
         self.region = region
         self.setGeometry(region.adjusted(-self.OUT, -self.OUT, self.OUT, self.OUT))
+        band = self.OUT + self.IN
+        self.setMask(QRegion(self.rect()).subtracted(QRegion(self.rect().adjusted(band, band, -band, -band))))
 
     def mousePressEvent(self, e):
         sides = sides_at(e.position().toPoint(), self.rect(), self.OUT + self.IN)
@@ -278,10 +280,8 @@ class RegionFrame(_Floating):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        band = self.OUT + self.IN
-        p.setClipRegion(QRegion(self.rect()).subtracted(QRegion(self.rect().adjusted(band, band, -band, -band))))
+        p.setClipRegion(self.mask())
         p.fillRect(self.rect(), QColor(0, 0, 0, 1))  # gần trong suốt nhưng vẫn nhận chuột
-        p.setClipping(False)
         line, color = self.rect().adjusted(5, 5, -5, -5), QColor(255, 213, 74, 200)
         p.setPen(QPen(color, 2, Qt.PenStyle.DashLine))
         p.drawRect(line)

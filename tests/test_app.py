@@ -451,6 +451,10 @@ def test_frame_takes_the_mouse_only_along_its_border(qapp):
     assert all(alpha(x, y) > 0 for x in range(w) for y in (0, 11, h - 12, h - 1))
     assert all(alpha(x, y) > 0 for y in range(h) for x in (0, 11, w - 12, w - 1))
     assert not any(alpha(x, y) for x in range(12, w - 12) for y in range(12, h - 12))
+    pull(f, QPoint(403, 463), QPoint(200, 100))  # mặt nạ phải theo kích cỡ mới
+    outside, inside = f.rect(), f.rect().adjusted(12, 12, -12, -12)
+    assert f.mask().boundingRect() == outside and not f.mask().intersects(inside)
+    assert f.mask().contains(outside.bottomRight()) and f.mask().contains(QPoint(outside.center().x(), 11))
     f.close()
 
 
