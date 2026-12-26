@@ -9,12 +9,14 @@ public struct VideoArea {
     private var age: [Int] = []      // ô đã đứng yên mấy lần xem; never là chưa đổi lần nào
     private let never = Int.max / 2
     private var next = Box(0, 0, 0, 0), agreed = 0
+    private var looks = 0, standing: [(line: Box, since: Int, last: Int)] = []  // các dòng chữ ở ngoài khung, thấy từ lần xem nào
 
     public init() {}
 
     /// bgr: ảnh cả màn hình đã thu nhỏ, đưa vào đều đặn khoảng 4 lần mỗi giây. own: màu nền của khung phụ đề Elumi.
     public mutating func feed(_ bgr: [UInt8], width: Int, height: Int, own: (red: Int, green: Int, blue: Int)) {
         defer { before = bgr }
+        looks += 1
         guard before.count == bgr.count, (columns, rows) == (width / 2, height / 2) else {
             (columns, rows, box, agreed) = (width / 2, height / 2, nil, 0)
             heat = [Double](repeating: 0, count: columns * rows)
@@ -61,14 +63,22 @@ public struct VideoArea {
     }
 
     /// Dòng chữ này có thể là phụ đề không: nó vừa hiện ra trong video, hoặc hiện ra một mình ở ngoài phần hình đang
-    /// chuyển động. Chữ của trang thì chưa đổi lần nào, hoặc đổi cùng lúc với cả trang (vừa tải, vừa cuộn).
-    public func maybeSubtitle(_ line: Box) -> Bool {
+    /// chuyển động. Chữ của trang thì chưa đổi lần nào, hoặc đổi cùng lúc với cả trang (vừa tải, vừa cuộn), hoặc đã nằm
+    /// yên một chỗ quá 6 giây, dù màu nền có đổi theo phim như ở tiêu đề của YouTube nền tối.
+    public mutating func maybeSubtitle(_ line: Box) -> Bool {
         let x = Int(line.x0 * Double(columns))...min(columns - 1, Int(line.x1 * Double(columns)))
         let y = Int(line.y0 * Double(rows))...min(rows - 1, Int(line.y1 * Double(rows)))
         let ages = y.flatMap { v in x.map { age[v * columns + $0] } }.sorted(), changed = ages[ages.count * 2 / 5]
-        if changed >= never { return false }
-        let inside = { (u: Double, v: Double) in box.map { u >= $0.x0 && u <= $0.x1 && v >= $0.y0 && v <= $0.y1 } ?? false }
+        let area = box, inside = { (u: Double, v: Double) in area.map { u >= $0.x0 && u <= $0.x1 && v >= $0.y0 && v <= $0.y1 } ?? false }
         let within = inside((line.x0 + line.x1) / 2, (line.y0 + line.y1) / 2)
+        if box != nil && !within {
+            standing.removeAll { looks - $0.last > 12 }
+            if let i = standing.firstIndex(where: { near(line, $0.line, 0.01) }) {
+                standing[i].last = looks
+                if looks - standing[i].since > 24 { return false }
+            } else { standing.append((line, looks, looks)) }
+        }
+        if changed >= never { return false }
         // Hình ngay dưới chữ đang chạy thì là video. Trong khung thì chờ thêm chút, vì vừa thoát toàn màn hình thì khung
         // cũ còn trùm lên cả trang.
         if changed < (within ? 6 : 1) { return true }
@@ -79,8 +89,8 @@ public struct VideoArea {
         return together * 12 < age.count
     }
 
-    private func near(_ a: Box, _ b: Box) -> Bool {
-        max(abs(a.x0 - b.x0), abs(a.y0 - b.y0), abs(a.x1 - b.x1), abs(a.y1 - b.y1)) < 0.03
+    private func near(_ a: Box, _ b: Box, _ apart: Double = 0.03) -> Bool {
+        max(abs(a.x0 - b.x0), abs(a.y0 - b.y0), abs(a.x1 - b.x1), abs(a.y1 - b.y1)) < apart
     }
 
     private func dark(_ bgr: [UInt8], _ width: Int, row: Int, _ columns: ClosedRange<Int>) -> Bool {

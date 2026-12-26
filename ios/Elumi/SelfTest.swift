@@ -31,62 +31,122 @@ struct SelfTest {
         note("XONG")
     }
 
-    /// Cho cả bốn bộ nghe cùng nghe một giọng, xem độ tin cậy có chỉ ra đúng ngôn ngữ không. Tham số `do-tieng`.
-    func languages() async {
-        note("BẮT ĐẦU đoán ngôn ngữ, giữ được \(AssetInventory.maximumReservedLocales) ngôn ngữ")
-        for (locale, text) in Self.spoken {
-            do {
-                var modules: [SpeechTranscriber] = []
-                for (code, _) in Listener.languages {
-                    guard let known = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) else { note("không nghe được \(code)"); continue }
-                    modules.append(SpeechTranscriber(locale: known, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.transcriptionConfidence]))
-                }
-                if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) { try await request.downloadAndInstall() }
-                let sounds = await Self.speak(text, locale), converter = try await AnalyzerInputConverter.converter(compatibleWith: modules)
-                let input = try sounds.flatMap { try converter.convert($0, at: nil) }, started = ContinuousClock.now
-                let analyzer = SpeechAnalyzer(modules: modules)
-                let listening = modules.map { module in
-                    Task {
-                        var drafts: [String] = [], finals: [String] = []
-                        for try await r in module.results {
-                            let sure = r.text.runs.compactMap { $0[AttributeScopes.SpeechAttributes.ConfidenceAttribute.self] }
-                            let mean = sure.isEmpty ? "?" : String(format: "%.2f", sure.reduce(0, +) / Double(sure.count))
-                            if r.isFinal { finals.append("\(mean) \(String(r.text.characters))") } else { drafts.append(mean) }
-                        }
-                        return "\(finals.joined(separator: " | ")) (nháp: \(drafts.prefix(12).joined(separator: " ")))"
+    /// Đo Hy-MT3 lúc Elumi ở nền, khi hệ thống chia cho ít nhân CPU hơn. Tham số `do-nen`, rồi mở app khác đè lên.
+    func background() async {
+        note("BẮT ĐẦU đo ở nền")
+        let engine = AVAudioEngine(), player = AVAudioPlayerNode()
+        do {  // phát tiếng im lặng để hệ thống không treo app
+            try AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
+            try AVAudioSession.sharedInstance().setActive(true)
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: nil)
+            let quiet = AVAudioPCMBuffer(pcmFormat: player.outputFormat(forBus: 0), frameCapacity: 44100)!
+            quiet.frameLength = quiet.frameCapacity
+            try engine.start()
+            player.scheduleBuffer(quiet, at: nil, options: .loops, completionHandler: nil)
+            player.play()
+        } catch { return note("âm thanh LỖI \(error)") }
+        while UIApplication.shared.applicationState != .background { try? await Task.sleep(for: .milliseconds(500)) }
+        try? await Task.sleep(for: .seconds(3))
+        let picture = Self.subtitle(Self.lines[1].1)!, texts = Self.lines.map(\.1)
+        for (threads, mapped, urgent) in [(4, true, false), (4, false, false), (4, false, true), (3, false, true), (2, false, true), (2, false, false), (4, true, true)] {
+            let before = cpuSeconds(), pages = pagesRead(), start = ContinuousClock.now
+            let result = await Task.detached(priority: .userInitiated) { () -> String in
+                let reader = Task.detached(priority: .userInitiated) { () -> String in
+                    guard let ocr = try? Ocr(folder: Bundle.main.resourceURL!) else { return "không" }
+                    var count = 0, spent = 0.0
+                    while !Task.isCancelled {
+                        let start = ContinuousClock.now
+                        var style = SubtitleStyle()
+                        _ = try? ocr.read(picture, style: &style)
+                        (count, spent) = (count + 1, spent + (ContinuousClock.now - start) / .milliseconds(1))
+                        try? await Task.sleep(until: start + .milliseconds(250))
                     }
+                    return String(format: "%d lần, mỗi lần %.0f ms", count, spent / Double(max(1, count)))
                 }
-                _ = try await analyzer.analyzeSequence(AsyncStream { out in
-                    input.forEach { out.yield($0) }
-                    out.finish()
-                })
-                try await analyzer.finalizeAndFinishThroughEndOfInput()
-                for (module, task) in zip(modules, listening) { note("giọng \(locale), bộ nghe \(module.selectedLocales.first?.identifier ?? "?"): \(try await task.value)") }
-                let length = sounds.reduce(0) { $0 + Double($1.frameLength) / $1.format.sampleRate }
-                note(String(format: "giọng %@: %.1f giây tiếng, bốn bộ cùng nghe hết %.1f giây", locale, length, seconds(started)))
-            } catch { note("đoán ngôn ngữ LỖI \(error)") }
+                var times: [String] = []
+                do {
+                    let model = try LocalModel(path: LocalTranslator.file.path, threads: threads, mapped: mapped, urgent: urgent)
+                    for text in ["Hello."] + texts {  // câu đầu chỉ để mở model
+                        let start = ContinuousClock.now
+                        let done = try model.translate(text, stop: { ContinuousClock.now - start > .seconds(15) })
+                        times.append(String(format: "%.0f", (ContinuousClock.now - start) / .milliseconds(1)) + (done == nil ? " (chưa xong)" : ""))
+                        if done == nil { break }
+                    }
+                } catch { times.append("LỖI \(error)") }
+                reader.cancel()
+                return times.joined(separator: " ") + " ms; đọc chữ " + (await reader.value)
+            }.value
+            note(String(format: "%d luồng%@%@: %@; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", threads, mapped ? ", ánh xạ file" : ", chép vào RAM", urgent ? ", ưu tiên cao" : "",
+                        result, (cpuSeconds() - before) / seconds(start) * 100, pagesRead() - pages))
         }
+        player.stop()
         note("XONG")
+    }
+
+    /// Nghe thử mỗi giọng lần lượt bằng cả bốn ngôn ngữ, xem độ tin cậy có chỉ ra đúng ngôn ngữ không. Tham số `do-tieng`.
+    func languages() async {
+        note("BẮT ĐẦU đoán ngôn ngữ")
+        for (voice, text) in Self.spoken {
+            let sounds = await Self.speak(text, voice)
+            for length in [3.0, 6.0] {
+                var part: [AVAudioPCMBuffer] = [], total = 0.0
+                for sound in sounds where total < length {
+                    part.append(sound)
+                    total += Double(sound.frameLength) / sound.format.sampleRate
+                }
+                for (code, _) in Listener.languages { await tryHearing(part, code, "giọng \(voice) \(Int(length)) giây") }
+            }
+        }
+        // iPad không cho bốn bộ nghe cùng lúc: xem một bộ đang nghe thật thì còn nghe thử thêm được mấy bộ.
+        let live = Listener(locale: "en-US"), sounds = await Self.speak(Self.spoken[1].1, "ja-JP")
+        live.start(onHeard: { _ in }, onNote: { _ in })
+        try? await Task.sleep(for: .seconds(3))
+        await tryHearing(sounds, "ja-JP", "đang có 1 bộ, thêm 1")
+        async let one: Void = tryHearing(sounds, "ja-JP", "đang có 1 bộ, thêm 2")
+        async let two: Void = tryHearing(sounds, "zh-CN", "đang có 1 bộ, thêm 2")
+        _ = await (one, two)
+        live.stop()
+        note("XONG")
+    }
+
+    private func tryHearing(_ sound: [AVAudioPCMBuffer], _ code: String, _ what: String) async {
+        let start = ContinuousClock.now
+        do {
+            let (text, sure) = try await Listener.hear(sound, in: code)
+            note(String(format: "%@, nghe bằng %@: tin %.2f, %.0f ms: %@", what, code, sure, seconds(start) * 1000, text))
+        } catch { note("\(what), nghe bằng \(code): LỖI \(error)") }
     }
 
     private func note(_ text: String) { model.journal.add("THỬ " + text) }
 
+    /// Số lần phải lấy một trang nhớ từ đĩa vì hệ thống đã bỏ nó khỏi RAM.
+    private func pagesRead() -> Int {
+        var u = rusage()
+        getrusage(RUSAGE_SELF, &u)
+        return u.ru_majflt
+    }
+
     private func seconds(_ start: ContinuousClock.Instant) -> Double { (ContinuousClock.now - start) / .seconds(1) }
 
-    /// Vẽ phụ đề lên nửa dưới một màn hình iPad Air 4 (2360×820 điểm) rồi đọc lại.
-    private func ocr() async {
+    /// Phụ đề vẽ lên nửa dưới một màn hình iPad Air 4 (2360×820 điểm).
+    private static func subtitle(_ text: String) -> Bitmap? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        for (_, text) in Self.lines {
-            let picture = UIGraphicsImageRenderer(size: CGSize(width: 2360, height: 820), format: format).image { context in
-                for x in stride(from: 0, to: 2360, by: 40) {
-                    UIColor(hue: CGFloat(x % 700) / 700, saturation: 0.4, brightness: 0.35, alpha: 1).setFill()
-                    context.fill(CGRect(x: x, y: 0, width: 40, height: 820))
-                }
-                let words = NSAttributedString(string: text, attributes: [.font: UIFont.boldSystemFont(ofSize: 72), .foregroundColor: UIColor.white, .strokeColor: UIColor.black, .strokeWidth: -3])
-                words.draw(at: CGPoint(x: (2360 - words.size().width) / 2, y: 640))
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 2360, height: 820), format: format).image { context in
+            for x in stride(from: 0, to: 2360, by: 40) {
+                UIColor(hue: CGFloat(x % 700) / 700, saturation: 0.4, brightness: 0.35, alpha: 1).setFill()
+                context.fill(CGRect(x: x, y: 0, width: 40, height: 820))
             }
-            guard let image = picture.cgImage, let bitmap = Self.bitmap(image) else { return note("OCR: không vẽ được ảnh") }
+            let words = NSAttributedString(string: text, attributes: [.font: UIFont.boldSystemFont(ofSize: 72), .foregroundColor: UIColor.white, .strokeColor: UIColor.black, .strokeWidth: -3])
+            words.draw(at: CGPoint(x: (2360 - words.size().width) / 2, y: 640))
+        }
+        return picture.cgImage.flatMap(bitmap)
+    }
+
+    private func ocr() async {
+        for (_, text) in Self.lines {
+            guard let bitmap = Self.subtitle(text) else { return note("OCR: không vẽ được ảnh") }
             let result = await Task.detached { () -> String in
                 do {
                     let clock = ContinuousClock(), opened = clock.now

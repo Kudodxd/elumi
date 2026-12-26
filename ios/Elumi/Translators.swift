@@ -48,12 +48,13 @@ actor AppleTranslator {
 
     func translate(_ text: String, context: [String]) async throws -> String {
         let recognizer = NLLanguageRecognizer()
-        // Câu có chữ Hán, kana hay Hangul thì chắc chắn không phải tiếng Việt, dù các câu trước là gì.
-        let asian = text.range(of: "[\\u3041-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af]", options: .regularExpression) != nil
-        recognizer.languageConstraints = asian ? [.simplifiedChinese, .traditionalChinese, .japanese, .korean] : Self.known
-        recognizer.processString((context + [text, text]).joined(separator: "\n"))
-        let code = recognizer.dominantLanguage?.rawValue ?? "en"
+        // Câu có chữ Hán, kana hay Hangul thì chỉ có thể là tiếng Trung, Nhật, Hàn, và chỉ đoán chung với các câu trước cũng vậy.
+        func asian(_ t: String) -> Bool { t.range(of: "[\\u3041-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af]", options: .regularExpression) != nil }
+        recognizer.languageConstraints = asian(text) ? [.simplifiedChinese, .traditionalChinese, .japanese, .korean] : Self.known
+        recognizer.processString((context.filter { asian($0) == asian(text) } + [text, text]).joined(separator: "\n"))
+        var code = recognizer.dominantLanguage?.rawValue ?? "en"
         if code == "vi" { return text }
+        if code == "zh-Hant", await Self.status(code) != .installed { code = "zh-Hans" }  // câu ngắn hay bị đoán nhầm là chữ phồn thể
         if sessions[code] == nil {
             guard await Self.status(code) == .installed else { throw Trouble("Chưa có gói dịch của Apple cho ngôn ngữ “\(code)”.") }
             sessions[code] = TranslationSession(installedSource: Locale.Language(identifier: code), target: Self.vietnamese, preferredStrategy: .lowLatency)

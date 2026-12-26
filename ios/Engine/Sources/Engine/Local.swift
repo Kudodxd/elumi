@@ -34,17 +34,18 @@ public final class LocalModel {
     public private(set) var speed = Speed()  // của lần dịch gần nhất
     private let model, context: OpaquePointer
     private let batch: OpaquePointer
+    private let pool: OpaquePointer?
     private let size = 1024
     private var kept: [llama_token] = []  // lời nhắc của câu trước
 
     /// Chỉ chạy bằng CPU: iOS chặn card đồ hoạ khi app ở nền, mà xem video thì app luôn ở nền. Đo trên iPad Air 4,
     /// card đồ hoạ cũng không viết nhanh hơn CPU 4 luồng (18 so với 19 từ/giây), lại mất 21 giây để mở.
-    public init(path: String, threads: Int = 4) throws {
+    public init(path: String, threads: Int = 4, mapped: Bool = true, urgent: Bool = false) throws {
         llama_log_set({ _, _, _ in }, nil)
         llama_backend_init()
         var settings = llama_model_default_params()
         settings.n_gpu_layers = 0
-        settings.load_mode = LLAMA_LOAD_MODE_MMAP
+        settings.load_mode = mapped ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE
         var none: [ggml_backend_dev_t?] = [nil]  // danh sách thiết bị rỗng: không đụng tới card đồ hoạ
         let opened = none.withUnsafeMutableBufferPointer { list in
             settings.devices = list.baseAddress
@@ -60,11 +61,33 @@ public final class LocalModel {
             throw ModelError(description: "Không đủ bộ nhớ cho model dịch.")
         }
         (self.model, self.context, self.batch) = (model, context, batch)
+        pool = urgent ? Self.urgentPool(threads) : nil
+        if let pool { llama_attach_threadpool(context, pool, pool) }
+    }
+
+    /// Các luồng tính được giữ lại và mang cùng mức ưu tiên với luồng gọi. ggml tự tạo luồng ở mức mặc định, mức mà
+    /// hệ thống hạ xuống khi app ở nền.
+    private static func urgentPool(_ threads: Int) -> OpaquePointer? {
+        var settings = ggml_threadpool_params_default(Int32(threads))
+        settings.poll = 0
+        guard let pool = ggml_threadpool_new(&settings) else { return nil }
+        let space = ggml_init(ggml_init_params(mem_size: 1 << 20, mem_buffer: nil, no_alloc: false))
+        defer { ggml_free(space) }
+        let graph = ggml_new_graph(space)
+        ggml_build_forward_expand(graph, ggml_map_custom1(space, ggml_new_tensor_1d(space, GGML_TYPE_F32, 1), { _, _, which, _, _ in
+            #if canImport(Darwin)
+            if which > 0 { pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0) }
+            #endif
+        }, Int32(threads), nil))
+        var plan = ggml_graph_plan(graph, Int32(threads), pool)
+        ggml_graph_compute(graph, &plan)
+        return pool
     }
 
     deinit {
         llama_batch_ext_free(batch)
         llama_free(context)
+        if let pool { ggml_threadpool_free(pool) }
         llama_model_free(model)
     }
 

@@ -161,6 +161,15 @@ final class ThuVideo: XCTestCase {
         XCTAssertEqual(AVAudioSession.sharedInstance().outputVolume, 0, "loa còn tiếng, không mở video")
     }
 
+    /// Chạy sau cùng: chọn lại bộ dịch Apple, trả loa về 15/16 (khoảng 95%), rồi dừng Elumi. iPad phải nằm ngang.
+    func testTraLai() {
+        moElumi()
+        for _ in 0..<15 { XCUIDevice.shared.press(.volumeDown) }
+        giu(XCTAttachment(string: "\(AVAudioSession.sharedInstance().outputVolume)"), "am-luong")
+        chup("tra-lai")
+        elumi.terminate()
+    }
+
     // MARK: Ảnh và cây giao diện, giữ trong .xcresult
 
     private func chup(_ ten: String) { giu(XCTAttachment(screenshot: XCUIScreen.main.screenshot()), ten) }

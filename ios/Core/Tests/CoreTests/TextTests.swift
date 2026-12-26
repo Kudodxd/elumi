@@ -87,14 +87,14 @@ private func boxes(_ value: Any) -> [Box] {
 }
 
 /// Màn hình giả 295×205: trang có chữ đứng yên, video có phần hình nhiễu và phần nền đứng yên, cửa sổ nổi có chữ luôn đổi.
-private struct Screen {
+private final class Screen {
     var random = SystemRandomNumberGenerator()
     var finder = VideoArea()
     var frame = 0
     let subtitle = (x: 60..<140, y: 118..<124)
 
     /// moving: phần đang chuyển động trong video. Phụ đề hiện 2 giây rồi tắt 2 giây, ngay từ khung đầu.
-    mutating func play(_ frames: Int, video: (x: Range<Int>, y: Range<Int>), moving: (x: Range<Int>, y: Range<Int>)? = nil, still: UInt8 = 0, scrolling: Bool = false) {
+    func play(_ frames: Int, video: (x: Range<Int>, y: Range<Int>), moving: (x: Range<Int>, y: Range<Int>)? = nil, still: UInt8 = 0, scrolling: Bool = false, glow: Bool = false) {
         let moving = moving ?? video
         for turn in 0..<frames {
             frame += 1
@@ -108,6 +108,7 @@ private struct Screen {
                         if moving.x ~= x && moving.y ~= y { let v = UInt8.random(in: 20...250, using: &random); c = (v, v, v) }
                         if subtitle.x ~= x && subtitle.y ~= y && turn / 8 % 2 == 0 && (x / 2 + turn / 16) % 3 < 2 { c = (255, 255, 255) }
                     } else { c = ((y + shift) / 3 * 7 + x / 5 * 3) % 11 < 3 ? (230, 230, 230) : (15, 15, 15) }
+                    if glow && turn % 2 == 1 && (130..<150) ~= y { c = (c.0 + 20, c.1 + 20, c.2 + 20) }
                     if (200..<290) ~= x && (170..<190) ~= y { c = (x + frame) % 5 == 0 ? (255, 255, 255) : (58, 22, 14) }
                     (bgr[p], bgr[p + 1], bgr[p + 2]) = c
                 }
@@ -130,7 +131,7 @@ private struct Screen {
 }
 
 @Test func findingTheVideo() {
-    var screen = Screen()
+    let screen = Screen()
     let page = (x: 10..<190, y: 20..<130), full = (x: 0..<295, y: 0..<205)
     screen.play(2, video: page)
     #expect(screen.finder.box == nil && !screen.readsPage)
@@ -151,9 +152,25 @@ private struct Screen {
     #expect(screen.found(page.x, page.y))
 }
 
+@Test func titleLitByTheVideo() {
+    // YouTube nền tối hắt màu của phim xuống tiêu đề ngay dưới video.
+    let screen = Screen()
+    let page = (x: 10..<190, y: 20..<130)
+    var read = false
+    for _ in 0..<12 {
+        screen.play(3, video: page)
+        read = screen.readsPage
+    }
+    #expect(!read)
+    for _ in 0..<6 {
+        screen.play(2, video: page, glow: true)
+        #expect(screen.readsSubtitle && !screen.readsPage)
+    }
+}
+
 @Test func subtitleOverStillScene() {
     // Chỉ một góc nhỏ chuyển động, phụ đề nằm trên nền đứng yên ở chỗ khác.
-    var screen = Screen()
+    let screen = Screen()
     let page = (x: 10..<190, y: 20..<130), head = (x: 130..<185, y: 25..<70)
     screen.play(20, video: page, moving: head, still: 90)
     #expect(screen.readsSubtitle && !screen.readsPage)

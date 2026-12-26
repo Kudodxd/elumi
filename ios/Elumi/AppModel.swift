@@ -121,14 +121,9 @@ final class AppModel {
 
     /// Mỗi 20 giây ghi mức dùng máy vào nhật ký: hệ thống có thể tắt app ở nền nếu dùng CPU quá nhiều.
     private func noteLoad() async {
-        func used() -> Double {
-            var u = rusage()
-            getrusage(RUSAGE_SELF, &u)
-            return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
-        }
-        var before = used()
+        var before = cpuSeconds()
         while (try? await Task.sleep(for: .seconds(20))) != nil {
-            let now = used()
+            let now = cpuSeconds()
             journal.add(String(format: "CPU %.0f%% của một nhân", (now - before) / 20 * 100))
             before = now
         }
@@ -318,4 +313,11 @@ final class AppModel {
         case (_, .original): pip.show(top: "", main: original)
         }
     }
+}
+
+/// Số giây CPU mà app đã dùng, cộng mọi nhân.
+func cpuSeconds() -> Double {
+    var u = rusage()
+    getrusage(RUSAGE_SELF, &u)
+    return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
 }

@@ -58,6 +58,7 @@ struct ContentView: View {
             await checkPacks()
             if ProcessInfo.processInfo.arguments.contains("do-thu") { await SelfTest(model: model).run() }
             if ProcessInfo.processInfo.arguments.contains("do-tieng") { await SelfTest(model: model).languages() }
+            if ProcessInfo.processInfo.arguments.contains("do-nen") { await SelfTest(model: model).background() }
         }
     }
 

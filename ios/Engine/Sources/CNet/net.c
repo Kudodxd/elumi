@@ -41,6 +41,8 @@ Net *net_open(const char *path, int threads) {
     Net *net = calloc(1, sizeof *net);
     int bad = failed(api->CreateSessionOptions(&options))
         || failed(api->SetIntraOpNumThreads(options, threads))
+        // Luồng rảnh thì ngủ: ở nền app chỉ có khoảng hai nhân, quay vòng chờ là giành chỗ của model dịch.
+        || failed(api->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0"))
         || failed(api->CreateSession(env, path, options, &net->session))
         || failed(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &net->memory))
         || failed(api->GetAllocatorWithDefaultOptions(&allocator))

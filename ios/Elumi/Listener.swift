@@ -118,6 +118,32 @@ final class Listener {
         await analyzer.cancelAndFinishNow()
     }
 
+    /// Nghe thử một đoạn tiếng bằng một ngôn ngữ: chữ nghe được, và độ tin cậy trung bình 0…1 tính theo số chữ.
+    static func hear(_ sound: [AVAudioPCMBuffer], in code: String) async throws -> (text: String, sure: Double) {
+        guard let known = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) else { return ("", 0) }
+        let module = SpeechTranscriber(locale: known, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await request.downloadAndInstall() }
+        let converter = try await AnalyzerInputConverter.converter(compatibleWith: [module])
+        let input = try sound.flatMap { try converter.convert($0, at: nil) }
+        let analyzer = SpeechAnalyzer(modules: [module])
+        let heard = Task {
+            var text = "", sum = 0.0
+            for try await result in module.results {
+                text += String(result.text.characters)
+                for run in result.text.runs {
+                    sum += (run[AttributeScopes.SpeechAttributes.ConfidenceAttribute.self] ?? 0) * Double(result.text[run.range].characters.count)
+                }
+            }
+            return (text, text.isEmpty ? 0 : sum / Double(text.count))
+        }
+        _ = try await analyzer.analyzeSequence(AsyncStream { out in
+            input.forEach { out.yield($0) }
+            out.finish()
+        })
+        try await analyzer.finalizeAndFinishThroughEndOfInput()
+        return try await heard.value
+    }
+
     /// Kết quả của hai bộ nhận diện, đưa về cùng một dạng: (chữ, đã chốt chưa, hết ở giây thứ mấy).
     private static func plain<S: AsyncSequence & Sendable>(_ results: S, _ text: @escaping (S.Element) -> AttributedString)
         -> AsyncThrowingStream<(String, Bool, Double), any Error> where S.Element: SpeechModuleResult {
