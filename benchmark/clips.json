@@ -27,5 +27,8 @@
  {"id": "chinh-en", "set": "tuning", "lang": "en", "subtitle": "en", "file": "Elephants Dream.ogv", "licence": "CC BY-SA 2.5", "start": 402.4, "length": 40, "translate": false, "reference": false,
   "style": {"size": 32, "color": "#ffffff", "effect": "outline"}, "note": "chỉ dùng để chỉnh, không tính điểm"},
  {"id": "chinh-ja", "set": "tuning", "lang": "ja", "subtitle": "ja", "file": "Elephants Dream.ogv", "licence": "CC BY-SA 2.5", "start": 402.6, "length": 40, "translate": false, "reference": false,
-  "style": {"size": 32, "color": "#ffffff", "effect": "shadow"}, "note": "chỉ dùng để chỉnh, không tính điểm"}
+  "style": {"size": 32, "color": "#ffffff", "effect": "shadow"}, "note": "chỉ dùng để chỉnh, không tính điểm"},
+ {"id": "nghe-zh", "set": "speech", "lang": "zh", "subtitle": "zh", "file": "采访vivo & MediaTek研发大佬：蓝厂与天玑合作背后的故事.webm", "licence": "CC BY 3.0", "start": 62.3, "length": 75, "translate": true, "reference": false, "note": "đo nghe: phỏng vấn ba người, nói tự nhiên, có tên sản phẩm"},
+ {"id": "nghe-zh-2", "set": "speech", "lang": "zh", "subtitle": "zh-hans", "file": "世界难民日专题：去国离乡，寻找希望的中国走线移民.webm", "licence": "Public domain", "start": 44.2, "length": 75, "translate": true, "reference": false, "note": "đo nghe: phóng sự VOA, hội thoại ngoài đường xen lời dẫn"},
+ {"id": "nghe-ko", "set": "speech", "lang": "ko", "subtitle": "ko", "file": "백두산, 가이드 없이 여자 혼자 북파 다녀오기.webm", "licence": "CC BY 3.0", "start": 13.0, "length": 75, "translate": true, "reference": false, "note": "đo nghe: vlog du lịch, nói tự nhiên ở ga tàu"}
 ]}

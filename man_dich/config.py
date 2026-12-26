@@ -16,6 +16,7 @@ API_KEYS = {
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 DEFAULT_ENGINE = "local"
 ENGINES = ("local", "local7b", "apple", "google", "deepl", "claude")
+SHOWS = ("both", "translation", "source")  # khi dịch giọng nói: hiện cả hai, chỉ bản dịch, chỉ lời gốc
 
 
 @dataclass
@@ -25,6 +26,8 @@ class Settings:
     claude_model: str = DEFAULT_CLAUDE_MODEL
     font_size: int = 24
     last_region: list | None = None  # [x, y, rộng, cao] của lần dịch phụ đề gần nhất
+    speech_language: str = ""  # tên ngôn ngữ theo Qwen3-ASR; rỗng là để máy tự nhận ra
+    speech_show: str = "both"
     names: str = ""  # bảng tên riêng cho model trên máy, mỗi dòng “白月 = Bạch Nguyệt”
 
     def __post_init__(self):
@@ -39,6 +42,10 @@ class Settings:
         r = self.last_region
         if not (isinstance(r, list) and len(r) == 4 and all(type(v) is int for v in r) and min(r[2:]) > 0):
             self.last_region = None
+        if not isinstance(self.speech_language, str) or not self.speech_language.isalpha():
+            self.speech_language = ""
+        if self.speech_show not in SHOWS:
+            self.speech_show = "both"
         if not isinstance(self.names, str):
             self.names = ""
 

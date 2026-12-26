@@ -6,12 +6,12 @@ chuyện bằng từng dòng JSON. App không tự tải gói ngôn ngữ: thi�
 """
 import json
 import queue
-import shutil
 import subprocess
 import threading
 from pathlib import Path
 
 from ..config import PROJECT_DIR
+from ..swift import BuildError, built
 from .base import TranslateError
 
 SOURCE = PROJECT_DIR / "helpers" / "apple_translate.swift"
@@ -39,15 +39,10 @@ class Helper:
             self._start()
 
     def _build(self):
-        if self.binary.exists() and self.binary.stat().st_mtime >= self.source.stat().st_mtime:
-            return
-        if not shutil.which("swiftc"):
-            raise TranslateError("Thiếu công cụ Swift để dùng Apple Translation.")
-        self.binary.parent.mkdir(exist_ok=True)
-        done = subprocess.run(["swiftc", "-O", "-parse-as-library", str(self.source), "-o", str(self.binary)],
-                              capture_output=True, text=True)
-        if done.returncode:
-            raise TranslateError("Không biên dịch được phần nối tới Apple Translation. Cần macOS 26.4 trở lên.")
+        try:
+            built(self.source)
+        except BuildError as e:
+            raise TranslateError(f"Không dùng được Apple Translation (cần macOS 26.4 trở lên): {e}") from e
 
     def _start(self):
         if self.running:

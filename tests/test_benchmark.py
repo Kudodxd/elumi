@@ -35,6 +35,16 @@ def test_chrf_known_values():
     assert chrf([("abc", "abd")]) == pytest.approx(100 * (2 / 3 + 1 / 2 + 0) / 3)
 
 
+def test_speech_errors_are_counted_per_line_and_ignore_talk_outside_the_truth():
+    from speech import score
+
+    zh = score(["你好吗？", "我辞职", "再见"], ["前面，你好马", "我要辞职。再见后面"], "zh")
+    assert [ln["errors"] for ln in zh["lines"]] == [1, 1, 0] and zh["total"] == 8
+    assert zh["lines"][2]["heard"] == "再见"
+    en = score(["It’s OK, go.", "Bye"], ["Its okay, go! Bye now"], "en")
+    assert (en["errors"], en["total"]) == (1, 4)
+
+
 def test_half_lines_are_counted_with_and_without_a_shown_translation():
     cues = [[0, 4, "We never found out\nwho had sent the letter."], [5, 8, "Good night."]]
     events = [[100.2, "commit", "We never found out who had sent the letter."],

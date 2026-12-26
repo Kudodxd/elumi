@@ -173,7 +173,7 @@ class SubtitleOverlay(_Floating):
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.clicked.connect(self.closed)
 
-        texts = QVBoxLayout()
+        self.texts = texts = QVBoxLayout()
         texts.setSpacing(4)
         texts.addWidget(self.label)
         texts.addWidget(self.note)
@@ -275,6 +275,75 @@ class SubtitleOverlay(_Floating):
 
     def mouseReleaseEvent(self, _):
         self._drag = None
+
+
+class SpeechOverlay(SubtitleOverlay):
+    """Lời gốc và bản dịch của giọng nói, nằm gần đáy màn hình, dài ra thì cao lên."""
+
+    BOTTOM = 0.07  # khoảng cách tới đáy, tính theo chiều cao màn hình
+    CURRENT, OLD = "color: white;", "color: #9a9aa6;"
+
+    def __init__(self, screen: QRect, font_size: int):
+        super().__init__(screen, font_size)
+        self._number = 0       # câu đang hiện lời gốc
+        self.source = QLabel()
+        self.source.setWordWrap(True)
+        self.source.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.source.setTextFormat(Qt.TextFormat.PlainText)
+        self.source.setStyleSheet(f"color: #ffe08a; font-size: {max(13, round(font_size * 0.7))}px; font-weight: 400;")
+        self.source.hide()
+        self.texts.insertWidget(0, self.source)
+        self.label.setText("Đang mở model nghe…")
+        self._relayout()
+
+    def show_listening(self):
+        if not self._number:
+            self.label.setText("Đang nghe…")
+            self._relayout()
+
+    def show_source(self, number: int, text: str, final: bool):
+        if number < self._number:
+            return
+        if number > self._number and text:
+            self.label.setStyleSheet(self.OLD)  # bản dịch đang hiện là của câu trước
+        if text:
+            self._number = number
+            self._hide_timer.stop()
+        if text or number == self._number:  # chép lại lần cuối mà không có lời: chỉ là tiếng động
+            self.source.setText(text)
+            self.source.setVisible(bool(text))
+            self._relayout()
+        if final:
+            self._leave_soon(text)
+
+    def show_speech(self, number: int, text: str, final: bool):
+        if number < self._number and not final:
+            return
+        if number > self._number:  # câu này không có dòng lời gốc: đừng để lại lời của câu trước
+            self._number = number
+            self.source.hide()
+        self.label.setStyleSheet(self.CURRENT if number == self._number else self.OLD)
+        self.show_translation(text)
+        if final and number == self._number:
+            self._leave_soon(text)
+
+    def _leave_soon(self, text: str):
+        """Không ai nói gì thêm thì tắt sau khi đủ thời gian đọc."""
+        self._hide_timer.start(self.reading_time(text) + 2000)
+
+    def _clear(self):
+        self.source.hide()
+        super()._clear()
+
+    def _relayout(self):
+        screen = self.region
+        bottom = self.geometry().bottom() if self._moved else screen.bottom() - round(screen.height() * self.BOTTOM)
+        width = min(max(round(screen.width() * 0.6), 480), 1100, screen.width() - 8)
+        self.setFixedWidth(width)
+        self.layout().activate()
+        height = max(self.layout().heightForWidth(width), self.layout().minimumSize().height())
+        self.setFixedHeight(height)
+        self.move(self.x() if self._moved else screen.center().x() - width // 2, bottom + 1 - height)
 
 
 def fit_font(text: str, width: float, height: float, line_height: float) -> QFont:

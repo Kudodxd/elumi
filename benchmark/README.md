@@ -45,4 +45,10 @@ Phát các đoạn video có phụ đề tiếng nước ngoài, cho Màn Dịch
 
 Muốn so với bản cũ, thêm `--code COMMIT`: app chạy theo mã của commit đó mà không đổi thư mục `man_dich`.
 
+Đo phần nghe giọng nói bằng video có phụ đề cùng ngôn ngữ với lời nói. Tiếng không ghi ra file; loa tắt trong lúc đo rồi trả lại:
+
+```bash
+.venv/bin/python benchmark/speech.py TEN_LUOT --again
+```
+
 Phụ đề, ảnh chụp và kết quả thô nằm trong `benchmark/data`, không đưa vào Git. App chỉ chụp dải phụ đề trong cửa sổ video; có cửa sổ khác che thì bỏ khung hình đó.
