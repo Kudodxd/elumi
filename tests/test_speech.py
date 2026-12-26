@@ -103,6 +103,30 @@ def test_missing_model_is_explained():
         model.load()
 
 
+def test_draft_heard_in_a_given_language_is_not_continued_when_the_model_must_detect_it():
+    class Pen(SpeechModel):  # viết đúng mẫu của model thật, mỗi token là một ký tự
+        def __init__(self):
+            super().__init__()
+            self._ears, self._llm = object(), self
+
+        def detokenize(self, tokens, special):
+            return "".join(map(chr, tokens)).encode()
+
+        def _marker(self):
+            return "<nghe>"
+
+        def _write(self, audio, prompt, kept, limit, stop):
+            whole = ("" if prompt.endswith(TAG) else f"language English{TAG}") + "We just saw other people"
+            return [ord(c) for c in whole[len(kept):]]
+
+    model, audio = Pen(), seconds(3, 0.5)
+    first = model.transcribe(audio, "English")
+    assert first.text == "We just saw other people"
+    second = model.transcribe(audio, before=first)
+    assert second.text == first.text and second.language == "English"  # trước đây ra câu trống
+    assert model.transcribe(audio, before=second).text == first.text
+
+
 def test_only_text_heard_twice_is_translated_early():
     assert settled("你好，我是来", "你好，我是来辞职的。") == "你好，"
     assert settled("我是来。", "我是来辞职的。") == ""
@@ -118,6 +142,16 @@ def test_translation_grows_without_rewriting_what_is_shown():
     assert g.add("昨日友達と映画を", "Hôm qua tôi vớt") and g.shown == "Hôm qua tôi"  # không cắt giữa từ
     assert g.begin("昨日、友達と映画を見た。") == "Hôm qua tôi"
     assert g.begin("昨日友だちと映画を見た。") == "Hôm qua" and g.begin("今日は") == ""  # chỉ giữ tới chỗ lời chép còn đúng
+
+
+def test_settled_clause_is_shown_in_full_at_once():
+    g = Growing(1)
+    g.add("Yes, I", "Vâng, tôi")
+    assert g.behind("Yes,", "Yes, I saw") and not g.behind("", "Yes, I saw")
+    assert g.add("Yes,", "Vâng,", True) and g.shown == "Vâng"
+    assert not g.behind("Yes,", "Yes, I saw it")                    # đã dịch riêng rồi
+    assert not g.add("Yes, I saw", "Vâng, tôi đã thấy") and g.add("Yes, I saw it", "Vâng, tôi đã nhìn")
+    assert g.shown == "Vâng, tôi đã" and not g.behind("Yes, I", "Yes, I saw it")  # đã hiện quá chỗ đó
 
 
 def test_text_of_earlier_sentences_is_skipped_even_when_heard_differently():
@@ -412,6 +446,19 @@ def test_translation_follows_the_speaker_without_waiting_for_a_comma(qapp, liste
     assert len(texts) >= 4 and all(b.startswith(a) for a, b in zip(texts, texts[1:]))  # chỉ dài thêm, không viết lại
     assert s.translator.calls[-1][3] == texts[-2] and texts[-1].endswith(".")
     assert all(not x[1].endswith(".") for x in s.heard_log if not x[2])  # chưa nói hết thì chưa có dấu chấm
+
+
+def test_settled_clause_is_translated_before_the_rest(qapp, listen, monkeypatch):
+    class Unsure(GoingOn):  # phần đang nói dở mỗi lần dịch một khác
+        def go_on(self, text, *a, **k):
+            result = super().go_on(text, *a, **k)
+            return result if text.endswith((",", ".")) else result + f" {len(self.calls)}"
+
+    s = listen(FakeAudio((6, 0.9), (1, 0), gap=0.02), translator=Unsure())
+    assert wait_until(qapp, lambda: finals(s.out), 8)
+    texts = [x[1] for x in s.out]
+    assert "[vi] đoạn 1" in texts and "[vi] đoạn 1, đoạn 2" in texts
+    assert all(b.startswith(a) for a, b in zip(texts, texts[1:]))
 
 
 def test_shown_translation_is_redone_when_the_words_turn_out_different(qapp, listen):
