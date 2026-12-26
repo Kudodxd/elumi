@@ -61,10 +61,12 @@ final class AppModel {
     @ObservationIgnored private let rush = Flag()    // có câu vừa nói xong: bỏ lần dịch câu đang nói dở
     @ObservationIgnored private var waiting: [Job] = []
     @ObservationIgnored private var busy = false
-    @ObservationIgnored private var number = 0, first = 0  // số của câu mới nhất, và của câu đầu lần chạy này
+    @ObservationIgnored private var number = 0  // của câu mới nhất
+    @ObservationIgnored private var first = 0   // của câu đầu tiên trong lần chạy này
     @ObservationIgnored private var gone = false           // phụ đề gốc đã tắt
     @ObservationIgnored private var shownAt = ContinuousClock.now
-    @ObservationIgnored private var hiding, load: Task<Void, Never>?
+    @ObservationIgnored private var hiding: Task<Void, Never>?
+    @ObservationIgnored private var load: Task<Void, Never>?
     @ObservationIgnored private var growing = Growing()
     @ObservationIgnored private var known: [String: String] = [:]
     @ObservationIgnored private var recent: [String] = []
@@ -90,7 +92,10 @@ final class AppModel {
                                 onSound: { if !closed.on { listener?.take($0) } }, onChange: { going, text in
             Task { @MainActor in
                 self.journal.add(text)
-                if going { self.status = text } else { self.stop(); self.status = text }
+                if going {
+                    self.status = text
+                    self.pip.show(top: "", main: self.mode == .read ? "Đang chờ phụ đề…" : "Đang nghe…")
+                } else { self.stop(); self.status = text }
             }
         })
         capture?.start()
@@ -113,6 +118,7 @@ final class AppModel {
         hiding?.cancel()
         load?.cancel()
         status = "Đã dừng."
+        pip.show(top: "", main: "Elumi đang dừng")
     }
 
     /// Mỗi 20 giây ghi mức dùng máy vào nhật ký: hệ thống có thể tắt app ở nền nếu dùng CPU quá nhiều.
@@ -137,7 +143,7 @@ final class AppModel {
         pip.paused(on)
         (waiting, captions) = ([], [])
         status = on ? "Đang tạm dừng." : "Đang ghi màn hình"
-        draw()
+        if on { pip.show(top: "", main: "Đang tạm dừng") } else { draw() }
     }
 
     /// Ảnh màn hình để chọn vùng. Elumi đang che kín màn hình thì lấy ảnh lúc nó còn ở nền.
