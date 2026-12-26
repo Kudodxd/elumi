@@ -1,6 +1,7 @@
 """Cài đặt của app. Khoá API chỉ nằm trong Keychain, không bao giờ ghi ra file."""
 import json
 import os
+import re
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -16,6 +17,7 @@ API_KEYS = {
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 DEFAULT_ENGINE = "local"
 ENGINES = ("local", "local7b", "apple", "google", "deepl", "claude")
+EDGES = ("none", "shadow", "raised", "depressed", "outline")  # cạnh ký tự của phụ đề
 SHOWS = ("both", "translation", "source")  # khi dịch giọng nói: hiện cả hai, chỉ bản dịch, chỉ lời gốc
 
 
@@ -24,7 +26,17 @@ class Settings:
     engine: str = DEFAULT_ENGINE
     target: str = DEFAULT_TARGET
     claude_model: str = DEFAULT_CLAUDE_MODEL
+    # Kiểu chữ phụ đề. Độ mờ tính bằng phần trăm, 0 là trong suốt hẳn.
+    font_family: str = ""  # rỗng là phông mặc định của máy
     font_size: int = 24
+    text_color: str = "#ffffff"
+    text_opacity: int = 100
+    source_color: str = "#ffe08a"  # dòng lời gốc khi dịch giọng nói
+    back_color: str = "#080808"  # nền ôm sát chữ
+    back_opacity: int = 0
+    window_color: str = "#080808"  # cả khung phụ đề
+    window_opacity: int = 90
+    edge: str = "none"
     last_region: list | None = None  # [x, y, rộng, cao] của lần dịch phụ đề gần nhất
     speech_language: str = ""  # tên ngôn ngữ theo Qwen3-ASR; rỗng là để máy tự nhận ra
     speech_show: str = "both"
@@ -38,7 +50,19 @@ class Settings:
         if not isinstance(self.claude_model, str) or not self.claude_model.strip():
             self.claude_model = DEFAULT_CLAUDE_MODEL
         if not isinstance(self.font_size, int) or not 10 <= self.font_size <= 72:
-            self.font_size = 24
+            self.font_size = Settings.font_size
+        if not isinstance(self.font_family, str):
+            self.font_family = ""
+        for name in ("text_color", "source_color", "back_color", "window_color"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not re.fullmatch("#[0-9a-fA-F]{6}", value):
+                setattr(self, name, getattr(Settings, name))
+        for name in ("text_opacity", "back_opacity", "window_opacity"):
+            value = getattr(self, name)
+            if type(value) is not int or not 0 <= value <= 100:
+                setattr(self, name, getattr(Settings, name))
+        if self.edge not in EDGES:
+            self.edge = "none"
         r = self.last_region
         if not (isinstance(r, list) and len(r) == 4 and all(type(v) is int for v in r) and min(r[2:]) > 0):
             self.last_region = None
