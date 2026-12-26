@@ -1,8 +1,7 @@
 name: Bản Mac
 on:
-  push:
-    branches: [mac-thu]
   workflow_call:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

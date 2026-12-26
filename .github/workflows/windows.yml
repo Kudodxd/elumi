@@ -1,8 +1,7 @@
 name: Bản Windows
 on:
-  push:
-    branches: [windows]
   workflow_call:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

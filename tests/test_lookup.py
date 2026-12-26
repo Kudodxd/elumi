@@ -200,7 +200,9 @@ def test_line_stands_still_while_the_mouse_is_on_a_word(qapp, simple_words, monk
     o = SpeechOverlay(qapp.primaryScreen().geometry(), Settings())  # trên Windows đây là con chuột thật
     o.show()
     o.show_source(1, "going to the library now", True)
-    QTest.mouseMove(o.source, spot(o.source, 15))
+    for index in (14, 15):  # trên Windows, bước đầu chỉ là chuột vào khung, bước sau mới là di chuyển
+        QTest.mouseMove(o.source, spot(o.source, index))
+        qapp.processEvents()
     assert wait_until(qapp, o._hold_timer.isActive, 0.3)
     o.show_source(2, "next one", False)
     o.show_speech(2, "câu sau", False)
