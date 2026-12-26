@@ -1,4 +1,6 @@
 """Bấm vào từ để xem nghĩa, và các câu đã qua."""
+import sys
+
 import pytest
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QUrl
 from PySide6.QtTest import QTest
@@ -81,12 +83,19 @@ def click(label, index):
 
 # Tách từ
 
+def has_japanese_dictionary():
+    """Máy Mac chưa bật từ điển Nhật trong app Từ điển thì tiếng Nhật bị cắt vụn hơn, đã ghi trong README."""
+    return sys.platform != "darwin" or words_module._dictionary_ends("借りました", [0]).get(0) == 5
+
+
 @pytest.mark.parametrize("text, expected", [
     ("我们明天去图书馆学习吧。", ["我们", "明天", "去", "图书馆", "学习", "吧"]),
     ("彼女は昨日図書館で本を借りました", ["彼女", "は", "昨日", "図書館", "で", "本", "を", "借りました"]),
     ("나는 어제 책을 빌렸어요", ["나는", "어제", "책을", "빌렸어요"]),
     ("I couldn't believe it.", ["I", "couldn't", "believe", "it"])])
 def test_sentences_are_cut_into_words(text, expected):
+    if "借" in text and not has_japanese_dictionary():
+        expected = ["彼女", "は", "昨日", "図書", "館", "で", "本", "を", "借り", "まし", "た"]
     assert [w.text for w in words(text)] == expected
     assert all(text[w.start:w.start + w.length] == w.text for w in words(text))
 
@@ -94,8 +103,9 @@ def test_sentences_are_cut_into_words(text, expected):
 def test_reading_of_chinese_and_japanese_words():
     reading = lambda text, word: next(w.reading for w in words(text) if w.text == word)  # noqa: E731
     assert reading("他在银行上班", "银行") == "yínháng"
-    assert reading("彼女は図書館で本を借りました", "図書館") == "としょかん"
-    assert reading("彼女は図書館で本を借りました", "借りました") == "かりました"
+    whole = {"図書館": "としょかん", "借りました": "かりました"} if has_japanese_dictionary() else {"図書": "としょ", "借り": "かり"}
+    for word, kana in whole.items():
+        assert reading("彼女は図書館で本を借りました", word) == kana
     assert reading("彼女は図書館で本を借りました", "は") == "" and reading("나는 책을", "책을") == ""
 
 
