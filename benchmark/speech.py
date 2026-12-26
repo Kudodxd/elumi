@@ -23,6 +23,8 @@ from common import CLIPS, DATA, HERE, RUNS, one_line, parse_srt, percentile, win
 from run import App, locked, serve
 from youtube import open_video, seek
 
+from benchmark.latency import delays
+
 
 BY_CHARACTER = ("zh", "ja", "yue", "th")
 
@@ -77,26 +79,6 @@ def score(truth: list[str], texts: list[str], lang: str) -> dict:
     return {"errors": sum(ln["errors"] for ln in lines), "total": sum(len(ln["text"]) for ln in lines),
             "lines": [{"text": gap.join(ln["text"]), "heard": gap.join(ln["heard"]), "errors": ln["errors"]}
                       for ln in lines]}
-
-
-def delays(events) -> dict:
-    """Giây từ lúc bắt đầu nói tới chữ đầu tiên, và từ lúc nói xong tới bản dịch cả câu."""
-    finals = {e["number"]: (t, e) for t, kind, *rest in events if kind == "final" for e in rest}
-    first, written, shown, early = [], [], [], 0
-    for n, (t, e) in finals.items():
-        ended = t - e["lag"]
-        begun = ended - max(0.0, e["seconds"] - 0.4)
-        partials = [w for w, kind, *r in events if kind == "partial" and r[0]["number"] == n]
-        drafts = [w for w, kind, *r in events if kind == "translated" and r[0]["number"] == n]
-        whole = [w for w, kind, *r in events if kind == "translated" and r[0]["number"] == n and r[0]["final"]]
-        first.append(min([*partials, t]) - begun)
-        written.append(e["lag"])
-        if whole:
-            shown.append(whole[0] - ended)
-            early += drafts[0] < whole[0]
-    cost = [e["cost"] for t, k, *r in events if k == "partial" for e in r]
-    return {"câu": len(finals), "chữ đầu tiên": first, "chép xong": written, "dịch xong": shown,
-            "câu có bản dịch sớm": early, "một lần chép dở": cost}
 
 
 def pair(values) -> str:
@@ -162,14 +144,12 @@ def listen(app, chrome, clip, args) -> dict:
 
 
 def report(clip, truth, result, again) -> dict:
-    finals = [e[2] for e in result["events"] if e[1] == "final"]
-    d = delays(result["events"])
+    finals = [e[2] for e in result["events"] if e[1] == "chép" and e[2]["final"]]
     kind = "CER" if clip["lang"] in BY_CHARACTER else "WER"
-    print(f"\n## {clip['id']} ({clip['lang']})\nTiếng to nhất {result['loudest']:.3f}, {d['câu']} câu, bộ nhớ cao nhất "
-          f"{result['memory'] / 1e9:.1f} GB, CPU {result['cpu'] / result['wall']:.0%}, "
-          f"{d['câu có bản dịch sớm']} câu có bản dịch sớm, {len(d['dịch xong'])} câu có bản dịch cả câu")
-    for key in ("chữ đầu tiên", "chép xong", "dịch xong", "một lần chép dở"):
-        print(f"{key}: {pair(d[key])} giây (p50 / p95)")
+    print(f"\n## {clip['id']} ({clip['lang']})\nTiếng to nhất {result['loudest']:.3f}, bộ nhớ cao nhất "
+          f"{result['memory'] / 1e9:.1f} GB, CPU {result['cpu'] / result['wall']:.0%}")
+    for key, value in delays(result["events"]).items():
+        print(f"{key}: {value}")
     scores = {}
     for name, items in {"trực tiếp": finals, **again}.items():
         scores[name] = s = score(truth, [x["text"] for x in items], clip["lang"])
@@ -208,7 +188,7 @@ def main():
                 volume(True)
             result = listen(app, chrome, clip, args)
             volume(was_muted)
-            heard = any(e[1] == "final" for e in result["events"])
+            heard = any(e[1] == "chép" and e[2]["final"] for e in result["events"])
             again = {model: app.ask("again", wait=300, model=model, language=args.language)["results"]
                      for model in ("qwen", "whisper") if args.again and heard}
             reports.append(report(clip, truth, result, again))

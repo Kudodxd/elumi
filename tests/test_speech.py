@@ -19,7 +19,7 @@ from man_dich.speech.asr import FILES, TAG, Heard, SpeechError, SpeechModel, bui
 from man_dich.speech.audio import Steady, SystemAudio
 from man_dich.speech.models import SPEECH_MODELS
 from man_dich.speech.segment import FRAME, RATE, Segmenter
-from man_dich.speech.session import SpeechSession, settled, split_open
+from man_dich.speech.session import Growing, Sentences, SpeechSession, after, settled
 from man_dich.speech.whisper import FILE, WhisperModel, clean
 from man_dich.translators import TranslateError
 
@@ -111,20 +111,58 @@ def test_only_text_heard_twice_is_translated_early():
     assert settled("", "你好。") == ""
 
 
-@pytest.mark.parametrize("text,head,tail", [
-    ("让更多人享受科技，所以我们想要规划一个五G。", "让更多人享受科技，", "所以我们想要规划一个五G"),
-    ("Climate change is real. When it is warming twice as fast as it is.", "Climate change is real.",
-     "When it is warming twice as fast as it is"),
-    ("我们想要规划一个五G。", "我们想要规划一个五G。", ""),       # không có chỗ tách
-    ("好，我们想要规划一个五G的新技术。", "好，我们想要规划一个五G的新技术。", ""),  # tách ra thì còn quá ít
-    ("It costs 3.5 dollars", "It costs 3.5 dollars", ""),
-])
-def test_unfinished_thought_is_kept_for_the_next_sentence(text, head, tail):
-    assert split_open(text, False) == (head, tail)
+def test_translation_grows_without_rewriting_what_is_shown():
+    g = Growing(1)
+    assert not g.add("昨日", "Hôm qua.") and g.shown == ""         # mới dịch một lần thì chưa chắc
+    assert g.add("昨日友達と", "Hôm qua tôi với bạn") and g.shown == "Hôm qua"
+    assert g.add("昨日友達と映画を", "Hôm qua tôi vớt") and g.shown == "Hôm qua tôi"  # không cắt giữa từ
+    assert g.begin("昨日、友達と映画を見た。") == "Hôm qua tôi"
+    assert g.begin("昨日友だちと映画を見た。") == "Hôm qua" and g.begin("今日は") == ""  # chỉ giữ tới chỗ lời chép còn đúng
+
+
+def test_text_of_earlier_sentences_is_skipped_even_when_heard_differently():
+    assert after("", "Hello there") == "Hello there"
+    assert after("We're in the city of Fukoka.", "We're in the city of Fukuoka. And now we go") == "And now we go"
+    assert after("你好，我是来辞职的。", "你好我是来辞职的，你想好了吗") == "你想好了吗"
+    assert after("Yes, it is.", "Yes, it is") == ""
+
+
+LONG_ONE = "We are going to walk around and talk to people about the old tunnel."
+
+
+def test_sentence_goes_on_across_a_cut_in_the_sound():
+    s = Sentences()
+    assert s.grow("We are going.") == ("", "We are going")  # dấu chấm do model tự thêm
+    assert s.finish("We are going to walk around and talk.", True, False) == ("", "We are going to walk around and talk")
+    assert s.grow("To people.") == ("", "We are going to walk around and talk To people")
+    assert s.finish("To people about it.", False, False) == ("We are going to walk around and talk To people about it.", "")
+    assert s.grow("Next.") == ("", "Next")
+
+
+def test_long_sentence_is_closed_at_its_full_stop_while_the_speaker_goes_on():
+    s = Sentences()
+    assert s.grow(LONG_ONE + " And.") == ("", LONG_ONE + " And")       # mới nghe một lần thì chưa chắc
+    assert s.grow(LONG_ONE + " And then we.") == (LONG_ONE, "And then we")
+    assert s.grow(LONG_ONE + " And then we left.") == ("", "And then we left")  # câu đã khép không hiện lại
+    assert s.finish(LONG_ONE + " And then we left the", True, False) == ("", "And then we left the")
+    assert s.grow("Town.") == ("", "And then we left the Town")
+
+
+def test_short_sentences_stay_together_and_endless_ones_are_closed_at_a_comma():
+    s = Sentences()
+    s.grow("Yes. He did")
+    assert s.grow("Yes. He did go there") == ("", "Yes. He did go there") and s.settled == "Yes."
+    s = Sentences()
+    clause = "and we walked and walked and walked for many hours, "
+    s.grow(clause * 4 + "s")
+    assert s.grow(clause * 4 + "so") == ((clause * 4).strip(), "so")
+    s = Sentences()
+    assert s.finish("我们想要规划一个新的技术" * 10, True, False) == ("我们想要规划一个新的技术" * 10, "")  # dài mà không có dấu câu
 
 
 def test_full_stop_is_kept_after_a_breath():
-    assert split_open("Tôi quên chìa khoá. Tôi nghe rồi.", True) == ("Tôi quên chìa khoá.", "Tôi nghe rồi.")
+    s = Sentences()
+    assert s.finish("Tôi quên chìa khoá.", True, True) == ("", "Tôi quên chìa khoá.") and s.settled == "Tôi quên chìa khoá."
 
 
 # Whisper, với tiến trình giả trả lời theo kịch bản
@@ -344,6 +382,58 @@ def test_long_sentence_appears_and_is_translated_while_still_speaking(qapp, list
     assert len(texts) == len(set(texts))  # phần đã dịch rồi thì không dịch lại
 
 
+class GoingOn(FakeTranslator):
+    """Bộ dịch viết tiếp được: mỗi từ gốc ra một từ, chữ cuối còn đổi khi chưa nói hết."""
+
+    def __init__(self, slow_draft=False):
+        super().__init__()
+        self.slow_draft, self.dropped = slow_draft, 0
+
+    def go_on(self, text, target, context=(), begin="", stop=lambda: False):
+        self.calls.append((text, target, tuple(context), begin))
+        end = time.monotonic() + 5
+        while self.slow_draft and not text.endswith("hết") and time.monotonic() < end:
+            if stop():
+                self.dropped += 1
+                return None
+            time.sleep(0.01)
+        return begin + f"[{target}] {text}"[len(begin):]
+
+
+def test_translation_follows_the_speaker_without_waiting_for_a_comma(qapp, listen):
+    class NoComma(FakeModel):
+        def transcribe(self, audio, *a, **k):
+            super().transcribe(audio, *a, **k)
+            return Heard(" ".join(f"từ{i}" for i in range(int(len(audio) / RATE * 2))) + ".", "Chinese")
+
+    s = listen(FakeAudio((6, 0.9), (1, 0), gap=0.02), NoComma(), GoingOn())
+    assert wait_until(qapp, lambda: finals(s.out), 8)
+    texts = [x[1] for x in s.out]
+    assert len(texts) >= 4 and all(b.startswith(a) for a, b in zip(texts, texts[1:]))  # chỉ dài thêm, không viết lại
+    assert s.translator.calls[-1][3] == texts[-2] and texts[-1].endswith(".")
+    assert all(not x[1].endswith(".") for x in s.heard_log if not x[2])  # chưa nói hết thì chưa có dấu chấm
+
+
+def test_shown_translation_is_redone_when_the_words_turn_out_different(qapp, listen):
+    class Mishears(FakeModel):
+        def transcribe(self, audio, language="", hint="", before=None, stop=lambda: False):
+            n = len(audio) / RATE
+            return Heard("nghe nhầm " * int(n) if n < 3.5 else "nghe đúng rồi", "Chinese")
+
+    s = listen(FakeAudio((3.4, 0.9), (1, 0), gap=0.02), Mishears(), GoingOn())
+    assert wait_until(qapp, lambda: finals(s.out), 8)
+    assert any(c[3] for c in s.translator.calls) and s.translator.calls[-1][3] == ""
+    assert finals(s.out) == [(1, "[vi] nghe đúng rồi")]
+
+
+def test_draft_translation_gives_way_to_a_finished_sentence(qapp, listen, monkeypatch):
+    monkeypatch.setattr(SpeechSession, "STEP", 99)  # chỉ chép dở một lần
+    begun = time.monotonic()
+    s = listen(FakeAudio((1.5, 0.9), (1, 0), gap=0.02), Script("nói dở", "đã hết"), GoingOn(slow_draft=True))
+    assert wait_until(qapp, lambda: finals(s.out) == [(1, "[vi] đã hết")], 4)
+    assert time.monotonic() - begun < 4 and s.translator.dropped == 1
+
+
 class Script(FakeModel):
     """Mỗi câu nói xong đọc ra một dòng của kịch bản; câu đang nói dở thì chưa ra chữ nào."""
 
@@ -360,27 +450,27 @@ def finals(log):
     return [x[:2] for x in log if x[2]]
 
 
-def test_thought_cut_in_the_middle_is_translated_with_the_next_sentence(qapp, listen, monkeypatch):
+def test_thought_cut_in_the_middle_stays_one_sentence(qapp, listen, monkeypatch):
     monkeypatch.setattr(SpeechSession, "FIRST", 99)
     model, tr = Script("享受科技，我们想规划五G。", "的新技术。"), FakeTranslator()
     model.gate.clear()
     s = listen(FakeAudio((8, 0.9), (0.1, 0.4), (4, 0.9), (1, 0)), model, tr)
     assert wait_until(qapp, lambda: s._done == 2, 5)
     model.gate.set()
-    assert wait_until(qapp, lambda: len(finals(s.out)) == 2, 5)
-    assert finals(s.heard_log) == [(1, "享受科技，"), (2, "我们想规划五G的新技术。")]
-    assert [c[0] for c in tr.calls] == ["享受科技，", "我们想规划五G的新技术。"]
+    assert wait_until(qapp, lambda: finals(s.out), 5)
+    assert s.heard_log == [(1, "享受科技，我们想规划五G", False), (1, "享受科技，我们想规划五G的新技术。", True)]
+    assert [c[0] for c in tr.calls][-1] == "享受科技，我们想规划五G的新技术。"
 
 
-def test_unfinished_thought_is_not_lost_when_only_noise_follows(qapp, listen, monkeypatch):
+def test_open_sentence_is_not_lost_when_only_noise_follows(qapp, listen, monkeypatch):
     monkeypatch.setattr(SpeechSession, "FIRST", 99)
     model = Script("你好你好你好，再见。")
     model.gate.clear()
     s = listen(FakeAudio((6, 0.9), (0.3, 0), (0.1, 0.9), (1, 0)), model, FakeTranslator())
     assert wait_until(qapp, lambda: s._done == 2, 5)
     model.gate.set()
-    assert wait_until(qapp, lambda: len(finals(s.out)) == 2, 5)
-    assert finals(s.heard_log) == [(1, "你好你好你好，"), (2, "再见。")]
+    assert wait_until(qapp, lambda: finals(s.out), 5)
+    assert finals(s.heard_log) == [(1, "你好你好你好，再见。")]
 
 
 def test_complete_sentence_is_shown_whole_when_nobody_goes_on(qapp, listen, monkeypatch):
@@ -517,6 +607,26 @@ def test_overlay_grows_upwards_and_dims_the_previous_translation(qapp):
     assert o.source.text() == "雷总" and "đến muộn" not in o.label.text()
     o.show_speech(3, "Câu nói sẵn bằng tiếng Việt", False)
     assert o.source.isHidden() and not o.label.faded
+    o.close()
+
+
+def left_edge(label) -> float:
+    layout, _ = label._lay_out(label.width())
+    return layout.lineAt(0).naturalTextRect().left()
+
+
+def test_words_already_shown_stay_where_they_are(qapp):
+    o = SpeechOverlay(SCREEN, Settings())
+    o.show_source(1, "We should leave", False)
+    o.show_speech(1, "Chúng ta nên đi ngay bây giờ " * 6, False)
+    left, room = left_edge(o.label), (o.geometry(), o.label.geometry())
+    o.show_source(2, "The train", False)
+    o.show_speech(2, "Tàu đã", False)
+    assert (o.geometry(), o.label.geometry()) == room  # câu ngắn hơn: khung và chữ không nhảy
+    o.show_speech(2, "Tàu đã chạy mất rồi", False)
+    assert left_edge(o.label) == left
+    o._clear()
+    assert o.geometry().height() < room[0].height()
     o.close()
 
 

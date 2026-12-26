@@ -45,6 +45,7 @@ class CaptionLabel(QWidget):
     """Thay cho QLabel vì QLabel không vẽ được nền theo từng dòng và cạnh ký tự."""
 
     FADED = 0.6  # câu cũ hiện mờ bớt trong lúc chờ câu mới
+    align = Qt.AlignmentFlag.AlignHCenter
 
     def __init__(self, text: str = ""):
         super().__init__()
@@ -85,7 +86,7 @@ class CaptionLabel(QWidget):
 
     def _lay_out(self, width: int, formats=()):
         layout = QTextLayout(self._text.replace("\n", "\u2028"), self._font)
-        option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
+        option = QTextOption(self.align)
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         layout.setTextOption(option)
         layout.setFormats(list(formats))

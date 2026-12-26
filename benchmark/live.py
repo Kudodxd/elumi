@@ -19,6 +19,7 @@ from man_dich.textutil import lines_to_text
 from man_dich.translators import ENGINES, make_translator
 
 from .common import RUNS
+from .latency import watch
 
 
 def blocker(r: Rect, chrome: int) -> str | None:
@@ -186,7 +187,7 @@ class Bench:
             return samples
 
         session._take, session.source.read = logged_take, logged_read
-        session.probe = lambda kind, **data: self.log(kind, data)
+        watch(session, self.log)
         session.ready.connect(lambda: self.log("ready"))
         session.failed.connect(lambda m, fatal: self.log("failed", m, fatal))
         self.started, self.cpu = time.time(), cpu_seconds()
