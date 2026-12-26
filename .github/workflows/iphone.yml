@@ -1,23 +1,18 @@
-name: Bản iPhone
+name: Bản iPad
+
+# Chỉ thử phần xử lý chữ, trên máy Linux cho rẻ. App phải dựng bằng Xcode trên máy Mac có iPad.
 on:
   push:
-    branches: [iphone-thu]
+    paths: ["ios/Core/**", ".github/workflows/iphone.yml"]
+
 permissions:
   contents: read
-concurrency:
-  group: iphone-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
-  sdk:
-    runs-on: xcode-27
-    timeout-minutes: 10
+  core:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 15
     steps:
-      - run: |
-          sw_vers; xcodebuild -version; xcodebuild -showsdks; which xcodegen || true
-          xcrun simctl list runtimes; xcrun simctl list devices available | head -40
-          S=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks
-          ls -d "$(xcrun --sdk iphonesimulator --show-sdk-path)"/System/Library/Frameworks/ScreenCaptureKit.framework || true
-          show() { echo "=== $1"; cat "$1"; }
-          show "$S/ScreenCaptureKit.framework/Modules/ScreenCaptureKit.swiftmodule/arm64e-apple-ios.swiftinterface"
-          for f in Speech Translation; do show "$(find "$S/$f.framework" -name 'arm64e-apple-ios.swiftinterface' | head -1)"; done
+      - uses: actions/checkout@v5
+      - run: swift test --package-path ios/Core
