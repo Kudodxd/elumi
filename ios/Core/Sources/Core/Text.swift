@@ -70,6 +70,23 @@ public func linesToText(_ lines: [Line]) -> String {
     return joinText(rows.flatMap { $0.sorted { $0.box.x0 < $1.box.x0 } }.map(\.text))
 }
 
+/// Gom các dòng xếp chồng sát nhau, cùng cỡ chữ và cùng cột thành một đoạn, để dịch chung cho đủ ngữ cảnh.
+public func groupBlocks(_ lines: [Line]) -> [(text: String, box: Box, lineHeight: Double)] {
+    var groups: [[Line]] = []
+    for line in lines.sorted(by: { ($0.box.y0, $0.box.x0) < ($1.box.y0, $1.box.x0) }) {
+        let b = line.box
+        let i = groups.firstIndex { group in
+            let a = group.last!.box, h = (a.height + b.height) / 2, gap = b.y0 - a.y1
+            return max(a.height, b.height) <= 1.35 * min(a.height, b.height) && gap > -0.4 * h && gap < 0.5 * h
+                && min(a.x1, b.x1) - max(a.x0, b.x0) > 0.3 * min(a.x1 - a.x0, b.x1 - b.x0)
+        }
+        if let i { groups[i].append(line) } else { groups.append([line]) }
+    }
+    return groups.map { g in
+        (joinText(g.map(\.text)), g.dropFirst().reduce(g[0].box) { $0.union($1.box) }, g.reduce(0) { $0 + $1.box.height } / Double(g.count))
+    }
+}
+
 public func isAlnum(_ c: Unicode.Scalar) -> Bool {
     switch c.properties.generalCategory {
     case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,

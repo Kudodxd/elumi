@@ -5,14 +5,17 @@ import Translation
 
 /// Các mục của “Dịch bằng”, như bản Mac.
 enum Translator: String, CaseIterable {
-    case local, apple, google
+    case local, apple, google, deepl, claude
     var name: String {
         switch self {
         case .local: "Hy-MT3 1.8B"
         case .apple: "Apple"
         case .google: "Google"
+        case .deepl: "DeepL"
+        case .claude: "Claude"
         }
     }
+    var needsKey: Bool { self == .deepl || self == .claude }
 }
 
 struct Trouble: LocalizedError {
@@ -82,35 +85,4 @@ actor LocalTranslator {
     var speed: LocalModel.Speed? { model?.speed }
 
     func unload() { model = nil }
-}
-
-/// Google Translate không cần khoá, qua địa chỉ không chính thức như bản Mac. Chỉ gửi phần chữ.
-actor GoogleTranslator {
-    private var failures = 0, until = Date.distantPast  // bị chặn thì ngừng gọi hẳn, mỗi lần chờ lâu gấp đôi
-
-    func translate(_ text: String) async throws -> String {
-        guard until < .now else { throw blocked }
-        var request = URLRequest(url: URL(string: "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t")!, timeoutInterval: 8)
-        request.httpMethod = "POST"
-        // Gửi văn bản trong thân yêu cầu, không đặt trong địa chỉ.
-        let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        request.httpBody = Data("q=\(words.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)".utf8)
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        guard let (data, answer) = try? await URLSession.shared.data(for: request) else {
-            throw Trouble("Không kết nối được Google Translate. Kiểm tra mạng.")
-        }
-        let status = (answer as! HTTPURLResponse).statusCode
-        if status == 429 {
-            until = .now + min(900, 30 * pow(2, Double(failures)))
-            failures += 1
-            throw blocked
-        }
-        guard status == 200, let reply = try? JSONSerialization.jsonObject(with: data) as? [Any], let parts = reply.first as? [[Any]] else {
-            throw Trouble("Google Translate báo lỗi \(status).")
-        }
-        failures = 0
-        return parts.compactMap { $0.first as? String }.joined()
-    }
-
-    private var blocked: Trouble { Trouble("Google đang chặn vì gọi quá nhiều. Thử lại sau \(Int(until.timeIntervalSinceNow.rounded(.up))) giây.") }
 }

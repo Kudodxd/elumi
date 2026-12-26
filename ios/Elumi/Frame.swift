@@ -17,11 +17,11 @@ struct Frame {
         return String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }, as: UTF8.self)
     }
 
-    /// Phần `area` (tỉ lệ 0…1 của màn hình lúc nhìn thẳng), cứ `step` điểm lấy một. nil nếu gặp định dạng lạ.
-    func bitmap(_ area: CGRect, step: Int = 1) -> Bitmap? {
+    /// Phần `area` (tỉ lệ 0…1 của màn hình lúc nhìn thẳng). nil nếu gặp định dạng lạ.
+    func bitmap(_ area: CGRect) -> Bitmap? {
         let (left, top) = (Int(area.minX * CGFloat(width)), Int(area.minY * CGFloat(height)))
-        let w = min(width - left, Int(area.width * CGFloat(width))) / step
-        let h = min(height - top, Int(area.height * CGFloat(height))) / step
+        let w = min(width - left, Int(area.width * CGFloat(width)))
+        let h = min(height - top, Int(area.height * CGFloat(height)))
         guard w > 0, h > 0 else { return nil }
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -34,7 +34,7 @@ struct Frame {
         case .down: { u, v in (bw - 1 - u, bh - 1 - v) }
         default: { u, v in (u, v) }
         }
-        let start = place(left, top), across = place(left + step, top), down = place(left, top + step)
+        let start = place(left, top), across = place(left + 1, top), down = place(left, top + 1)
         let (ux, uy) = (across.0 - start.0, across.1 - start.1), (vx, vy) = (down.0 - start.0, down.1 - start.1)
 
         var out = [UInt8](repeating: 0, count: w * h * 3)
@@ -92,6 +92,13 @@ extension Bitmap {
                 return (Int(data[at]) + 2 * Int(data[at + 1]) + Int(data[at + 2])) / 4
             }
         }
+    }
+
+    /// Phần `area` của ảnh, tính theo tỉ lệ 0…1.
+    func crop(_ area: CGRect) -> Bitmap {
+        let (x, y) = (Int(area.minX * CGFloat(width)), Int(area.minY * CGFloat(height)))
+        let w = min(width - x, Int(area.width * CGFloat(width))), h = min(height - y, Int(area.height * CGFloat(height)))
+        return Bitmap(width: w, height: h, data: (y..<y + h).flatMap { data[($0 * width + x) * 3..<($0 * width + x + w) * 3] })
     }
 
     var picture: CGImage? {

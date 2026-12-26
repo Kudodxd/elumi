@@ -68,6 +68,19 @@ private func boxes(_ value: Any) -> [Box] {
     }
 }
 
+@Test func groupingLines() {
+    for case let run as [[[Any]]] in samples["blocks"]! {
+        let lines = run[0].map { l in Line(l[0] as! String, Box(l[1] as! Double, l[2] as! Double, l[3] as! Double, l[4] as! Double)) }
+        let blocks = groupBlocks(lines)
+        #expect(blocks.count == run[1].count)
+        for (got, want) in zip(blocks, run[1]) {
+            #expect(got.text == want[0] as! String)
+            #expect(got.box == Box(want[1] as! Double, want[2] as! Double, want[3] as! Double, want[4] as! Double))
+            #expect(abs(got.lineHeight - (want[5] as! Double)) < 1e-9)
+        }
+    }
+}
+
 @Test func completeSentences() {
     #expect(looksComplete("Where is everybody?”") && looksComplete("行こう。"))
     #expect(!looksComplete("as if it") && !looksComplete(""))

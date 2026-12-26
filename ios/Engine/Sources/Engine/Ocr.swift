@@ -41,7 +41,7 @@ public struct Bitmap: Sendable {
     }
 
     /// Màu nền quanh khung chữ: trung vị của viền ngoài. Để nhận ra chữ do chính Elumi vẽ.
-    func edgeColour(_ b: Box) -> (blue: Int, green: Int, red: Int) {
+    public func edgeColour(_ b: Box) -> (blue: Int, green: Int, red: Int) {
         let (x0, x1) = (max(0, Int(b.x0) - 3), min(width - 1, Int(b.x1) + 3))
         let (y0, y1) = (max(0, Int(b.y0) - 3), min(height - 1, Int(b.y1) + 3))
         let points = (x0...x1).flatMap { [(y0, $0), (y1, $0)] } + (y0...y1).flatMap { [($0, x0), ($0, x1)] }

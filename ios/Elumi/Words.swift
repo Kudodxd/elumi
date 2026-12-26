@@ -73,10 +73,10 @@ struct WordCard: View {
         .task {
             do { meaning = try await model.define(word.text, in: sentence).joined(separator: "\n") } catch { meaning = error.localizedDescription }
         }
-        .sheet(isPresented: $showDictionary) { Dictionary(term: word.text) }
+        .sheet(isPresented: $showDictionary) { DictionaryPage(term: word.text) }
     }
 
-    private struct Dictionary: UIViewControllerRepresentable {
+    private struct DictionaryPage: UIViewControllerRepresentable {
         let term: String
         func makeUIViewController(context: Context) -> UIReferenceLibraryViewController { UIReferenceLibraryViewController(term: term) }
         func updateUIViewController(_ controller: UIReferenceLibraryViewController, context: Context) {}

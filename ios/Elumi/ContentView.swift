@@ -8,6 +8,9 @@ struct ContentView: View {
     @State private var showJournal = false
     @State private var showPast = false
     @State private var showNames = false
+    @State private var showRegion = false
+    @State private var askKey = false
+    @State private var key = ""
     @State private var picked: Picked?
     @State private var pack: TranslationSession.Configuration?
     @State private var packs: [String: LanguageAvailability.Status] = [:]
@@ -35,11 +38,17 @@ struct ContentView: View {
             covering = size.width > screen * 0.9
         }
         .sheet(isPresented: $picking) {
-            AreaPicker(picture: model.picture(covering: covering), area: $model.area)
+            AreaPicker(picture: model.picture(covering: covering)?.picture, area: $model.area)
         }
         .sheet(isPresented: $showJournal) { journal }
         .sheet(isPresented: $showPast) { PastView(model: model) }
         .sheet(isPresented: $showNames) { names }
+        .sheet(isPresented: $showRegion) { RegionView(picture: model.picture(covering: covering), model: model) }
+        .alert("Khoá \(model.engine.name)", isPresented: $askKey) {
+            SecureField("Dán khoá rồi bấm Lưu", text: $key)
+            Button("Lưu") { Key.save(model.engine, key.trimmingCharacters(in: .whitespacesAndNewlines)); key = "" }
+            Button("Huỷ", role: .cancel) { key = "" }
+        } message: { Text("Khoá chỉ nằm trong Keychain của iPad này. Để trống rồi bấm Lưu là xoá khoá cũ.") }
         .sheet(item: $picked) { WordCard(word: $0.word, sentence: $0.sentence, model: model) }
         .translationTask(pack) { session in
             do { try await session.prepareTranslation() } catch { model.journal.add("LỖI tải gói dịch: \(error)") }
@@ -100,6 +109,7 @@ struct ContentView: View {
                 Text("Chưa có file \(LocalModel.fileName) trong thư mục của Elumi.").font(.footnote).foregroundStyle(.orange)
             }
             if model.engine == .apple { packButtons }
+            if model.engine.needsKey { Button("Nhập khoá \(model.engine.name)") { askKey = true }.font(.footnote).buttonStyle(.bordered) }
             HStack {
                 Text("Cỡ chữ")
                 Slider(value: $model.fontSize, in: 18...72)
@@ -111,6 +121,7 @@ struct ContentView: View {
                 Button("Cửa sổ nổi") { model.pip.toggle() }
                 Button("Câu đã qua") { showPast = true }
                 Menu("Thêm") {
+                    Button("Dịch một vùng màn hình") { showRegion = true }
                     Button("Bảng tên") { showNames = true }
                     Button("Số đo") { showJournal = true }
                 }
@@ -208,22 +219,7 @@ struct AreaPicker: View {
         VStack(spacing: 12) {
             if let picture {
                 Text("Kéo một khung quanh chỗ hiện phụ đề").font(.headline)
-                Image(decorative: picture, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                    .overlay {
-                        GeometryReader { place in
-                            let size = place.size
-                            Rectangle().stroke(.yellow, lineWidth: 3)
-                                .frame(width: area.width * size.width, height: area.height * size.height)
-                                .offset(x: area.minX * size.width, y: area.minY * size.height)
-                            Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 10).onChanged { drag in
-                                let (a, b) = (drag.startLocation, drag.location)
-                                let new = CGRect(x: min(a.x, b.x) / size.width, y: min(a.y, b.y) / size.height,
-                                                 width: abs(a.x - b.x) / size.width, height: abs(a.y - b.y) / size.height)
-                                    .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-                                if new.width > 0.05 && new.height > 0.03 { area = new }
-                            })
-                        }
-                    }
+                PictureWithBox(image: picture, area: $area)
             } else {
                 Text("Chưa có ảnh màn hình. Mở video lên vài giây rồi quay lại đây.")
             }

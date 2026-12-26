@@ -18,7 +18,7 @@ final class Reader {
     func take(_ frame: Frame) { lock.withLock { (newest, frames) = (frame, frames + 1) } }
     func use(_ area: CGRect) { lock.withLock { self.area = area } }
 
-    /// Ảnh thu nhỏ để chọn vùng phụ đề: outside là màn hình lúc Elumi không hiện, nếu có.
+    /// Ảnh màn hình để chọn vùng: outside là màn hình lúc Elumi không hiện, nếu có.
     func picture(outside: Bool) -> Bitmap? { lock.withLock { outside ? pictures.outside ?? pictures.any : pictures.any } }
 
     /// onText: câu mới, hoặc rỗng khi phụ đề biến mất. onNote: số đo cho nhật ký.
@@ -49,10 +49,10 @@ final class Reader {
                 let what = "\(frame.width)x\(frame.height) \(frame.format) xoay \(frame.turned.rawValue)"
                 if what != described { onNote("khung hình \(what)") }
                 described = what
-                if started - pictured > .seconds(2), let small = frame.bitmap(CGRect(x: 0, y: 0, width: 1, height: 1), step: 3) {
+                if started - pictured > .seconds(2), let picture = frame.bitmap(CGRect(x: 0, y: 0, width: 1, height: 1)) {
                     pictured = started
                     let away = await MainActor.run { UIApplication.shared.applicationState == .background }
-                    lock.withLock { pictures = (away ? small : pictures.outside, small) }
+                    lock.withLock { pictures = (away ? picture : pictures.outside, picture) }
                 }
                 if let image = frame.bitmap(area) {
                     let now = image.signature

@@ -13,7 +13,7 @@ sys.path[:0] = [str(HERE.parents[2]), str(HERE.parents[2] / "tests")]
 import test_text  # noqa: E402
 from man_dich.speech.session import Growing, Sentences  # noqa: E402
 from man_dich.style import SubtitleStyle  # noqa: E402
-from man_dich.textutil import SubtitleTracker, compare, join_text, normalize  # noqa: E402
+from man_dich.textutil import Line, SubtitleTracker, compare, group_blocks, join_text, normalize  # noqa: E402
 
 SAID = [
     "We left the harbour before sunrise. Nobody said a word, and the captain kept looking at the old map, as if it "
@@ -108,6 +108,22 @@ def growing_runs() -> list:
     return runs
 
 
+def block_runs() -> list:
+    runs, words = [], [t for t in texts() if t]
+    for _ in range(40):
+        lines = []
+        for _ in range(pick.randint(1, 4)):
+            x, y, h = pick.uniform(0, 900), pick.uniform(0, 600), pick.uniform(20, 50)
+            for _ in range(pick.randint(1, 4)):
+                w, tall = pick.uniform(80, 500), h * pick.uniform(0.75, 1.25)
+                lines.append([pick.choice(words), x, y, x + w, y + tall])
+                y += tall + h * pick.uniform(-0.5, 0.7)
+        pick.shuffle(lines)
+        blocks = group_blocks([Line(*l, 1.0) for l in lines])
+        runs.append([lines, [[b.text, b.x0, b.y0, b.x1, b.y1, b.line_height] for b in blocks]])
+    return runs
+
+
 all_texts = texts()
 near = [(t, garble(t)) for t in all_texts if t for _ in range(6)]
 data = {
@@ -118,5 +134,6 @@ data = {
     "style": style_runs(),
     "sentences": sentence_runs(),
     "growing": growing_runs(),
+    "blocks": block_runs(),
 }
 (HERE / "CoreTests/mau/chu.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")

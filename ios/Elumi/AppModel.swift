@@ -56,7 +56,7 @@ final class AppModel {
     @ObservationIgnored private var listener: Listener?
     @ObservationIgnored let apple = AppleTranslator()
     @ObservationIgnored let local = LocalTranslator()
-    @ObservationIgnored private let google = GoogleTranslator()
+    @ObservationIgnored private let online = Online()
     @ObservationIgnored private let closed = Flag()  // đang tạm dừng: bỏ hình và tiếng
     @ObservationIgnored private let rush = Flag()    // có câu vừa nói xong: bỏ lần dịch câu đang nói dở
     @ObservationIgnored private var waiting: [Job] = []
@@ -123,8 +123,8 @@ final class AppModel {
         draw()
     }
 
-    /// Ảnh màn hình để chọn vùng phụ đề. Elumi đang che kín màn hình thì lấy ảnh lúc nó còn ở nền.
-    func picture(covering: Bool) -> CGImage? { reader?.picture(outside: covering)?.picture }
+    /// Ảnh màn hình để chọn vùng. Elumi đang che kín màn hình thì lấy ảnh lúc nó còn ở nền.
+    func picture(covering: Bool) -> Bitmap? { reader?.picture(outside: covering) }
 
     // MARK: Chữ đọc được và tiếng nghe được
 
@@ -176,6 +176,20 @@ final class AppModel {
 
     // MARK: Dịch
 
+    /// Đọc và dịch mọi chữ trong một ảnh, đúng một lần.
+    func translateAll(_ picture: Bitmap) async throws -> [PlacedText] {
+        let blocks = try await Task.detached { () throws -> [(text: String, box: Box, lineHeight: Double)] in
+            var style = SubtitleStyle()
+            return groupBlocks(try Ocr(folder: Bundle.main.resourceURL!).read(picture, style: &style))
+        }.value
+        var placed: [PlacedText] = []
+        for block in blocks {
+            placed.append(PlacedText(text: try await translate(block.text, context: []), box: block.box, lineHeight: block.lineHeight,
+                                     background: picture.edgeColour(block.box)))
+        }
+        return placed
+    }
+
     /// Dịch lại một câu đã qua mà lúc đó chưa kịp dịch.
     func retry(_ sentence: Sentence) {
         Task {
@@ -216,10 +230,11 @@ final class AppModel {
     private func translate(_ text: String, context: [String]? = nil) async throws -> String {
         let key = engine.rawValue + cacheKey(text)
         if let done = known[key] { return done }
+        let before = (context ?? recent).filter { $0 != text }
         let result = switch engine {
         case .local: try await local.translate(text, names: names)!
-        case .apple: try await apple.translate(text, context: (context ?? recent).filter { $0 != text })
-        case .google: try await google.translate(text)
+        case .apple: try await apple.translate(text, context: before)
+        default: try await online.translate(text, by: engine, context: before)
         }
         known[key] = result
         return result
