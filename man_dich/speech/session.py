@@ -177,10 +177,9 @@ class SpeechSession(QObject):
                     return
                 if heard.language and utterance.seconds >= self.SHORT:
                     self._votes.append(heard.language)
-                self._emit(self.heard, n, heard.text, True)
+                self._show(n, heard, True)
                 self.probe("final", number=n, text=heard.text, language=heard.language, seconds=utterance.seconds,
                            cost=time.monotonic() - started, lag=time.monotonic() - ended)
-                self._send(n, heard, True)
                 continue
             n, audio = live
             if n != number:
@@ -190,11 +189,17 @@ class SpeechSession(QObject):
             cost = time.monotonic() - started
             length, passes, rest_until = len(audio), passes + 1, time.monotonic() + cost * self.REST
             if heard.text and not self._stop.is_set():
-                self._emit(self.heard, n, heard.text, False)
+                self._show(n, heard, False, settled(last.text, heard.text))
                 self.probe("partial", number=n, text=heard.text, seconds=len(audio) / RATE, cost=cost)
-                if sure := settled(last.text, heard.text):
-                    self._send(n, Heard(sure, heard.language), False)
             last = heard
+
+    def _show(self, number: int, heard: Heard, final: bool, sure: str = ""):
+        """Hiện lời gốc rồi gửi đi dịch: cả câu nếu đã nói xong, không thì chỉ phần đã chắc."""
+        if self.translator is not None and heard.code == self.target.split("-")[0]:
+            self._emit(self.translated, number, heard.text, final)  # đã đúng ngôn ngữ cần: hiện một dòng là đủ
+            return
+        self._emit(self.heard, number, heard.text, final)
+        self._send(number, heard if final else Heard(sure, heard.language), final)
 
     def _transcribe(self, audio, before=None) -> Heard:
         language = self.language
@@ -233,11 +238,8 @@ class SpeechSession(QObject):
                 continue
             started = time.monotonic()
             try:
-                if heard.code == target.split("-")[0]:
-                    result = heard.text  # đã đúng ngôn ngữ cần, chỉ chép lại
-                else:
-                    context = tuple(h for h in self._history if h != heard.text)
-                    result = translator.translate([heard.text], target, context)[0]
+                context = tuple(h for h in self._history if h != heard.text)
+                result = translator.translate([heard.text], target, context)[0]
                 self._emit(self.translated, number, result, final)
                 self.probe("translated", number=number, source=heard.text, text=result, final=final,
                            cost=time.monotonic() - started)

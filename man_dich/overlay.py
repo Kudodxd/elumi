@@ -319,10 +319,12 @@ class SpeechOverlay(SubtitleOverlay):
     def show_speech(self, number: int, text: str, final: bool):
         if number < self._number and not final:
             return
-        self.label.setStyleSheet(self.CURRENT if number >= self._number else self.OLD)
-        self.show_translation(text)
-        if final and number >= self._number:
+        if number > self._number:  # câu này không có dòng lời gốc: đừng để lại lời của câu trước
             self._number = number
+            self.source.hide()
+        self.label.setStyleSheet(self.CURRENT if number == self._number else self.OLD)
+        self.show_translation(text)
+        if final and number == self._number:
             self._leave_soon(text)
 
     def _leave_soon(self, text: str):

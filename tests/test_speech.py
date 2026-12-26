@@ -266,6 +266,7 @@ def test_speech_already_in_target_language_is_not_translated(qapp, listen):
     s = listen(FakeAudio((2, 0.9), (1, 0)), FakeModel("Vietnamese"), tr)
     assert wait_until(qapp, lambda: any(x[2] for x in s.out), 5)
     assert s.out[-1][1] == "đoạn 1, đoạn 2, hết" and tr.calls == []
+    assert any(not x[2] for x in s.out) and s.heard_log == []  # một dòng là đủ, không hiện hai dòng giống nhau
 
 
 def test_language_of_very_short_replies_follows_the_conversation(qapp, listen):
@@ -312,6 +313,8 @@ def test_overlay_grows_upwards_and_dims_the_previous_translation(qapp):
     o.show_source(1, "đến muộn", True)
     o.show_speech(1, "đến muộn", False)
     assert o.source.text() == "雷总" and "đến muộn" not in o.label.text()
+    o.show_speech(3, "Câu nói sẵn bằng tiếng Việt", False)
+    assert o.source.isHidden() and o.CURRENT in o.label.styleSheet()
     o.close()
 
 

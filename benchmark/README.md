@@ -42,10 +42,10 @@ Thoát Màn Dịch trước, và đừng để cửa sổ khác đè lên cửa 
 .venv/bin/python benchmark/score.py TEN_LUOT
 ```
 
-Đo phần nghe giọng nói bằng phim có phụ đề in sẵn (không ghi tiếng ra file, tự tắt loa trong lúc đo rồi trả lại):
+Đo phần nghe giọng nói bằng video có phụ đề cùng ngôn ngữ với lời nói. Tiếng không ghi ra file; loa tắt trong lúc đo rồi trả lại:
 
 ```bash
-.venv/bin/python benchmark/speech.py TEN_LUOT --length 120 --again
+.venv/bin/python benchmark/speech.py TEN_LUOT --again
 ```
 
 Phụ đề, ảnh chụp và kết quả thô nằm trong `benchmark/data`, không đưa vào Git. App chỉ chụp dải phụ đề trong cửa sổ video; có cửa sổ khác che thì bỏ khung hình đó.

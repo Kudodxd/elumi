@@ -35,8 +35,10 @@ def test_chrf_known_values():
 
 
 def test_speech_errors_are_counted_per_line_and_ignore_talk_outside_the_truth():
-    from speech import align
+    from speech import score
 
-    lines = align(["你好吗", "我辞职", "再见"], "前面你好马我要辞职再见后面")
-    assert [ln["errors"] for ln in lines] == [1, 1, 0]
-    assert lines[2]["heard"] == "再见"
+    zh = score(["你好吗？", "我辞职", "再见"], ["前面，你好马", "我要辞职。再见后面"], "zh")
+    assert [ln["errors"] for ln in zh["lines"]] == [1, 1, 0] and zh["total"] == 8
+    assert zh["lines"][2]["heard"] == "再见"
+    en = score(["It’s OK, go.", "Bye"], ["Its okay, go! Bye now"], "en")
+    assert (en["errors"], en["total"]) == (1, 4)
