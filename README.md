@@ -24,6 +24,10 @@ hình → bật "Màn Dịch", rồi thoát và mở lại app.
 - **Dịch giọng nói trong video**: nghe tiếng đang phát trên máy, không cần phụ đề
   và không phải kéo chọn vùng. Dòng vàng là lời gốc viết bằng chính ngôn ngữ đang
   nói, dòng trắng bên dưới là bản dịch. Xem mục "Nghe giọng nói" ở dưới.
+- **Tùy chọn phụ đề**: bấm ⚙ trên khung phụ đề, hoặc nút "Phông, cỡ chữ, màu…"
+  trong cửa sổ app. Bảng xếp giống phần Tùy chọn của phụ đề YouTube: phông, màu, cỡ
+  chữ, nền ôm sát chữ, cửa sổ (cả khung), độ mờ và kiểu cạnh ký tự. Chọn là đổi ngay
+  và được nhớ cho lần sau. Chưa dịch gì thì app hiện một khung mẫu để xem thử.
 - Phím tắt, dùng được cả khi video đang toàn màn hình: **⌃⌥D** dịch lại vùng cũ
   hoặc dừng, **⌃⌥P** tạm dừng hoặc dịch tiếp, **⌃⌥R** chọn vùng phụ đề mới,
   **⌃⌥V** bắt đầu hoặc dừng dịch giọng nói.

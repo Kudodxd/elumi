@@ -151,7 +151,7 @@ def test_late_translation_still_shown_until_newer_is_ready(qapp, translating):
 
 def test_overlay_keeps_translation_long_enough_to_read(qapp, monkeypatch):
     monkeypatch.setattr(SubtitleOverlay, "reading_time", staticmethod(lambda text: 300))
-    o = SubtitleOverlay(QRect(100, 500, 600, 80), 24)
+    o = SubtitleOverlay(QRect(100, 500, 600, 80), Settings())
     o.source_changed()
     o.show_translation("một")
     o.source_cleared()
@@ -248,7 +248,7 @@ def test_overlay_goes_below_or_above_region():
 
 @pytest.mark.parametrize("region", [QRect(100, 700, 600, 70), QRect(100, 100, 600, 70)])
 def test_overlay_never_covers_region_even_with_long_text(qapp, region):
-    o = SubtitleOverlay(region, 24)
+    o = SubtitleOverlay(region, Settings())
     o.show_translation("Một câu dịch khá dài để kiểm tra việc xuống dòng trong khung nổi. " * 3)
     assert not o.geometry().intersects(region)
     assert o.label.heightForWidth(o.label.width()) <= o.height()
@@ -410,7 +410,7 @@ def test_key_field_follows_engine(qapp, make):
 
 
 def test_untranslated_line_shows_source_and_reason(qapp):
-    o = SubtitleOverlay(QRect(100, 100, 600, 60), 24)
+    o = SubtitleOverlay(QRect(100, 100, 600, 60), Settings())
     o.show_untranslated("我都记在心里", "Google Translate đang chặn vì gọi quá nhiều. Thử lại sau 30 giây.")
     assert o.label.text() == "我都记在心里" and "30 giây" in o.note.text() and not o.note.isHidden()
     o.show_translation("Tôi ghi nhớ hết")

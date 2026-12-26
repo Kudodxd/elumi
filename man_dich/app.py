@@ -12,6 +12,7 @@ from .hotkeys import HotKeys
 from .languages import TARGETS
 from .macos import activate_app, use_accessory_mode
 from .ocr import LIVE_SIDE, SCREEN_SIDE, OcrEngine
+from .options import OptionsPanel, place_panel
 from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay
 from .session import LiveSession, RegionJob
 from .speech.asr import LANGUAGES
@@ -50,6 +51,7 @@ class ControlWindow(QWidget):
     pause = Signal()
     again = Signal()
     speech = Signal()
+    options = Signal()
     changed = Signal()
 
     def __init__(self, settings: config.Settings):
@@ -128,6 +130,9 @@ class ControlWindow(QWidget):
         self.form.addRow("Nghe bằng", self.speech_model)
         self.form.addRow("Video nói tiếng", self.speech_language)
         self.form.addRow("Giọng nói: hiện", self.speech_show)
+        self.options_button = QPushButton("⚙\ufe0e  Phông, cỡ chữ, màu…")
+        self.options_button.clicked.connect(self.options)
+        self.form.addRow("Kiểu phụ đề", self.options_button)
 
         self.privacy = QLabel()
         self.privacy.setWordWrap(True)
@@ -245,6 +250,7 @@ class Controller(QObject):
         self.screen_ocr = OcrEngine(SCREEN_SIDE, merge_gap=0.8)
         self._translator = None
         self.session = self.job = self.overlay = self.frame = self.in_place = None
+        self.panel = self.sample = None  # bảng tùy chọn phụ đề và khung mẫu khi chưa dịch gì
         self.selectors = []
         self.hotkeys = None
 
@@ -254,6 +260,7 @@ class Controller(QObject):
         self.window.pause.connect(self.toggle_pause)
         self.window.again.connect(self.live_again)
         self.window.speech.connect(self.start_speech)
+        self.window.options.connect(self.toggle_options)
         self.window.changed.connect(self._settings_changed)
         self.engine_ready.connect(self._engine_ready)
         self._prepared = None
@@ -363,6 +370,7 @@ class Controller(QObject):
             self.show_window()
             return
         self.close_in_place()
+        self.close_options()
         self._close_selectors()
         self.window.hide()
         for screen in QGuiApplication.screens():
@@ -434,9 +442,8 @@ class Controller(QObject):
         self.settings.last_region = [rect.x(), rect.y(), rect.width(), rect.height()]
         self._save_settings()
         self.frame = RegionFrame(rect)
-        self.overlay = SubtitleOverlay(rect, self.settings.font_size)
-        self.overlay.closed.connect(self.stop_live)
-        self.overlay.pause_toggled.connect(self.toggle_pause)
+        self.overlay = SubtitleOverlay(rect, self.settings)
+        self._connect_overlay()
         self.session = LiveSession(self.capturer, self.live_ocr, translator,
                                    Rect(rect.x(), rect.y(), rect.width(), rect.height()),
                                    self.settings.target)
@@ -477,6 +484,7 @@ class Controller(QObject):
             self.overlay.show_note(message)
 
     def stop_live(self):
+        self.close_options()
         if self.session:
             self.session.stop()
         for w in (self.overlay, self.frame):
@@ -485,6 +493,46 @@ class Controller(QObject):
                 w.deleteLater()
         self.session = self.overlay = self.frame = self._speech_choice = None
         self._set_running(False)
+
+    def _connect_overlay(self):
+        self.overlay.closed.connect(self.stop_live)
+        self.overlay.pause_toggled.connect(self.toggle_pause)
+        self.overlay.options_clicked.connect(self.toggle_options)
+
+    # Tùy chọn phụ đề
+
+    def toggle_options(self):
+        """Mở bảng tùy chọn cạnh khung phụ đề; chưa dịch gì thì hiện một khung mẫu để xem thử."""
+        if self.panel:
+            self.close_options()
+            return
+        overlay = self.overlay
+        if not overlay:
+            screen = self.window.screen() or QGuiApplication.primaryScreen()
+            overlay = self.sample = SpeechOverlay(screen.geometry(), self.settings)
+            overlay.be_sample()
+            overlay.closed.connect(self.close_options)
+            overlay.show()
+        overlay.show_sample(True)
+        self.panel = OptionsPanel(self.settings)
+        self.panel.changed.connect(self._look_changed)
+        self.panel.closed.connect(self.close_options)
+        screen = QGuiApplication.screenAt(overlay.geometry().center()) or QGuiApplication.primaryScreen()
+        self.panel.move(place_panel(overlay.keep_clear(), self.panel.size(), screen.geometry()))
+        self.panel.show()
+
+    def _look_changed(self):
+        (self.overlay or self.sample).apply_look()
+        self._save_settings()
+
+    def close_options(self):
+        if self.overlay:
+            self.overlay.show_sample(False)
+        for w in (self.panel, self.sample):
+            if w:
+                w.close()
+                w.deleteLater()
+        self.panel = self.sample = None
 
     # Dịch giọng nói
 
@@ -515,9 +563,8 @@ class Controller(QObject):
             return
         self.window.hide()
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
-        self.overlay = overlay = SpeechOverlay(screen.geometry(), s.font_size)
-        overlay.closed.connect(self.stop_live)
-        overlay.pause_toggled.connect(self.toggle_pause)
+        self.overlay = SpeechOverlay(screen.geometry(), s)
+        self._connect_overlay()
         hint = " ".join(name for name, _ in parse_names(s.names))  # để nghe đúng các tên riêng
         self.session = SpeechSession(self.audio_factory(), model, translator, s.target,
                                      s.speech_language, hint)
@@ -527,7 +574,7 @@ class Controller(QObject):
         self.session.translated.connect(self._speech_translated)
         self.session.untranslated.connect(lambda n, source, why: self._live_untranslated(source, why))
         self.session.failed.connect(self._live_failed)
-        overlay.show()
+        self.overlay.show()
         self.session.start()
         self._set_running(True)
 

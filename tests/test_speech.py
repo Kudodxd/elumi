@@ -503,26 +503,26 @@ SCREEN = QRect(0, 0, 1440, 900)
 
 
 def test_overlay_grows_upwards_and_dims_the_previous_translation(qapp):
-    o = SpeechOverlay(SCREEN, 24)
+    o = SpeechOverlay(SCREEN, Settings())
     bottom = o.geometry().bottom()
     o.show_source(1, "等会你说什么？", False)
     o.show_speech(1, "Lát nữa cậu nói gì?", True)
-    assert not o.source.isHidden() and o.CURRENT in o.label.styleSheet()
+    assert not o.source.isHidden() and not o.label.faded
     o.show_source(2, "雷总", False)
-    assert o.OLD in o.label.styleSheet() and o.label.text() == "Lát nữa cậu nói gì?"
+    assert o.label.faded and o.label.text() == "Lát nữa cậu nói gì?"
     o.show_speech(2, "Một câu dịch khá dài để chữ phải xuống dòng. " * 6, True)
-    assert o.CURRENT in o.label.styleSheet() and o.geometry().bottom() == bottom and SCREEN.contains(o.geometry())
+    assert not o.label.faded and o.geometry().bottom() == bottom and SCREEN.contains(o.geometry())
     o.show_source(1, "đến muộn", True)
     o.show_speech(1, "đến muộn", False)
     assert o.source.text() == "雷总" and "đến muộn" not in o.label.text()
     o.show_speech(3, "Câu nói sẵn bằng tiếng Việt", False)
-    assert o.source.isHidden() and o.CURRENT in o.label.styleSheet()
+    assert o.source.isHidden() and not o.label.faded
     o.close()
 
 
 def test_overlay_clears_after_silence_and_drops_noise(qapp, monkeypatch):
     monkeypatch.setattr(SpeechOverlay, "reading_time", staticmethod(lambda text: -1900))
-    o = SpeechOverlay(SCREEN, 24)
+    o = SpeechOverlay(SCREEN, Settings())
     o.show_source(1, "嗯", False)
     o.show_source(1, "", True)  # nghe lại thì ra chỉ là tiếng động
     assert o.source.isHidden()
