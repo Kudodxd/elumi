@@ -73,6 +73,7 @@ final class AppModel {
             }
         })
         capture?.start()
+        if engine == .local { Task { _ = try? await local.translate("Hello.") } }  // mở model trước câu đầu tiên
         journal.add("bắt đầu: \(mode.rawValue), dịch bằng \(engine.rawValue), vùng \(NSCoder.string(for: area))")
     }
 
@@ -156,7 +157,7 @@ final class AppModel {
         let context = job.context.filter { $0 != job.text }
         let result = switch engine {
         case .apple: try await apple.translate(job.text, context: context)
-        case .local: try await local.translate(job.text, context: context, gpu: UIApplication.shared.applicationState != .background).0
+        case .local: try await local.translate(job.text).0
         }
         if job.final { known[key] = result }
         return result

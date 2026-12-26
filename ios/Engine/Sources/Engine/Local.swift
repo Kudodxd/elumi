@@ -22,24 +22,26 @@ public final class LocalModel {
     private let model, context: OpaquePointer
     private let batch: OpaquePointer
     private let size = 1024
+    private var kept: [llama_token] = []  // lời nhắc của câu trước
 
-    /// gpu: chỉ dùng được khi app đang hiện trên màn hình; iOS chặn card đồ hoạ khi app chạy nền.
-    public init(path: String, gpu: Bool, threads: Int) throws {
+    /// Chỉ chạy bằng CPU: iOS chặn card đồ hoạ khi app ở nền, mà xem video thì app luôn ở nền. Đo trên iPad Air 4,
+    /// card đồ hoạ cũng không viết nhanh hơn CPU 4 luồng (18 so với 19 từ/giây), lại mất 21 giây để mở.
+    public init(path: String, threads: Int = 4) throws {
         llama_log_set({ _, _, _ in }, nil)
         llama_backend_init()
         var settings = llama_model_default_params()
-        settings.n_gpu_layers = gpu ? -1 : 0
+        settings.n_gpu_layers = 0
         settings.load_mode = LLAMA_LOAD_MODE_MMAP
         var none: [ggml_backend_dev_t?] = [nil]  // danh sách thiết bị rỗng: không đụng tới card đồ hoạ
         let opened = none.withUnsafeMutableBufferPointer { list in
-            if !gpu { settings.devices = list.baseAddress }
+            settings.devices = list.baseAddress
             return llama_model_load_from_file(path, settings)
         }
         guard let model = opened else { throw ModelError(description: "Không mở được model dịch.") }
         var options = llama_context_default_params()
         (options.n_ctx, options.n_batch, options.n_ubatch) = (UInt32(size), UInt32(size), 256)
         (options.n_threads, options.n_threads_batch) = (Int32(threads), Int32(threads))
-        (options.offload_kqv, options.op_offload) = (gpu, gpu)
+        (options.offload_kqv, options.op_offload) = (false, false)
         guard let context = llama_init_from_model(model, options), let batch = llama_batch_ext_init(context) else {
             llama_model_free(model)
             throw ModelError(description: "Không đủ bộ nhớ cho model dịch.")
@@ -91,8 +93,16 @@ public final class LocalModel {
         llama_sampler_chain_add(sampler, llama_sampler_init_greedy())
 
         let clock = ContinuousClock(), started = clock.now
-        llama_memory_clear(llama_get_memory(context), true)
-        try feed(input, at: 0)
+        // Đầu lời nhắc câu nào cũng giống nhau: phần trùng với câu trước đã nằm trong bộ nhớ, khỏi đọc lại.
+        let memory = llama_get_memory(context)
+        var same = min(zip(kept, input).prefix { $0 == $1 }.count, input.count - 1)
+        if !llama_memory_seq_rm(memory, 0, llama_pos(same), -1) {
+            llama_memory_clear(memory, true)
+            same = 0
+        }
+        kept = []
+        try feed(Array(input[same...]), at: same)
+        kept = input
         llama_synchronize(context)
         let read = clock.now
         var bytes: [CChar] = [], piece = [CChar](repeating: 0, count: 256), count = 0
@@ -104,7 +114,7 @@ public final class LocalModel {
             try feed([token], at: input.count + count)
             count += 1
         }
-        speed = Speed(promptTokens: input.count, promptSeconds: (read - started) / .seconds(1),
+        speed = Speed(promptTokens: input.count - same, promptSeconds: (read - started) / .seconds(1),
                       tokens: count, seconds: (clock.now - read) / .seconds(1))
         return String(decoding: bytes.map { UInt8(bitPattern: $0) }, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }

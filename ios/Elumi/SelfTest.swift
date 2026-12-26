@@ -23,7 +23,7 @@ struct SelfTest {
         note("BẮT ĐẦU")
         await ocr()
         await apple()
-        for (gpu, threads) in [(true, 2), (false, 2), (false, 4)] { await local(gpu: gpu, threads: threads) }
+        await local()
         await model.local.unload()
         for (locale, text) in Self.spoken { await speech(locale, text) }
         note("XONG")
@@ -91,16 +91,15 @@ struct SelfTest {
         }
     }
 
-    private func local(gpu: Bool, threads: Int) async {
+    private func local() async {
         guard FileManager.default.fileExists(atPath: LocalTranslator.file.path) else { return note("Hy-MT3: chưa có file model") }
-        let name = "Hy-MT3 \(gpu ? "GPU" : "CPU \(threads) luồng")"
-        for (_, text) in Self.lines {
+        for (_, text) in Self.lines + Self.lines {
             let start = ContinuousClock.now
             do {
-                let (result, speed) = try await model.local.translate(text, context: [], gpu: gpu, threads: threads)
-                note(String(format: "%@ %.0f ms (đọc %.0f từ/giây, viết %.1f từ/giây): %@", name, seconds(start) * 1000,
-                            Double(speed.promptTokens) / speed.promptSeconds, Double(speed.tokens) / speed.seconds, result))
-            } catch { return note("\(name) LỖI \(error)") }
+                let (result, speed) = try await model.local.translate(text)
+                note(String(format: "Hy-MT3 %.0f ms (đọc %d từ trong %.0f ms, viết %.1f từ/giây): %@", seconds(start) * 1000,
+                            speed.promptTokens, speed.promptSeconds * 1000, Double(speed.tokens) / speed.seconds, result))
+            } catch { return note("Hy-MT3 LỖI \(error)") }
         }
     }
 

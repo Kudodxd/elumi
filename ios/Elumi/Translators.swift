@@ -35,25 +35,16 @@ actor AppleTranslator {
     }
 }
 
-/// Hy-MT3 1.8B bản 4 bit. App hiện trên màn hình thì chạy bằng card đồ hoạ, app ở nền thì bằng CPU.
+/// Hy-MT3 1.8B bản 4 bit, mở ra ở câu đầu tiên.
 actor LocalTranslator {
     static let file = URL.documentsDirectory.appending(path: LocalModel.fileName)
     private var model: LocalModel?
-    private var settings: (gpu: Bool, threads: Int)?
 
-    /// Bản dịch và tốc độ của model.
-    func translate(_ text: String, context: [String], gpu: Bool, threads: Int = 2) throws -> (String, LocalModel.Speed) {
-        if model == nil || settings! != (gpu, threads) {
-            model = nil  // bỏ bản cũ trước: máy không đủ RAM cho cả hai
-            model = try LocalModel(path: Self.file.path, gpu: gpu, threads: threads)
-            settings = (gpu, threads)
-        }
-        do {
-            return (try model!.translate(text, context: context), model!.speed)
-        } catch {
-            model = nil  // có thể vừa bị chặn card đồ hoạ vì app xuống nền; lần sau mở lại
-            throw error
-        }
+    /// Bản dịch và tốc độ của model. Không gửi kèm các câu trước như bản Mac: iPad Air 4 chỉ đọc được khoảng
+    /// 28 từ/giây, nên ba câu kèm theo làm chậm thêm hơn một giây.
+    func translate(_ text: String) throws -> (String, LocalModel.Speed) {
+        if model == nil { model = try LocalModel(path: Self.file.path) }
+        return (try model!.translate(text, context: []), model!.speed)
     }
 
     func unload() { model = nil }
