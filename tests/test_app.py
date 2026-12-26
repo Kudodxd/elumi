@@ -10,7 +10,8 @@ from man_dich import capture, config
 from man_dich.app import LIVE, REGION, Controller, tray_icon
 from man_dich.capture import CaptureError, PermissionMissing
 from man_dich.config import Settings
-from man_dich.overlay import RegionSelector, SubtitleOverlay, fit_font, place_beside
+from man_dich.overlay import (RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay, fit_font,
+                              place_beside)
 from man_dich.session import LiveSession, PlacedText, Rect, translate_region
 from man_dich.ocr import SCREEN_SIDE, OcrEngine
 from man_dich.translators import RateLimited, TranslateError, make_translator
@@ -399,6 +400,180 @@ def test_last_region_is_remembered_and_reused(qapp, make, monkeypatch):
     c.settings.last_region = [90000, 200, 300, 60]  # màn hình đó không còn cắm
     c.live_again()
     assert asked == [LIVE] and c.session is None
+
+
+def pull(frame, start, by, release=True):
+    """Nhấn chuột ở start (toạ độ màn hình) rồi kéo đi một đoạn."""
+    at = lambda p: p - frame.pos()  # noqa: E731
+    QTest.mousePress(frame, Qt.MouseButton.LeftButton, pos=at(start))
+    QTest.mouseMove(frame, at(start + by))
+    if release:
+        QTest.mouseRelease(frame, Qt.MouseButton.LeftButton, pos=at(start + by))
+
+
+# Màn hình thử là 800 x 800, vùng từ (100, 400) tới (400, 460).
+@pytest.mark.parametrize("start, by, expected", [
+    ((250, 397), (30, -50), (100, 350, 300, 110)),   # cạnh trên: chỉ đổi chiều cao
+    ((250, 463), (30, 40), (100, 400, 300, 100)),    # cạnh dưới
+    ((97, 430), (-60, 20), (40, 400, 360, 60)),      # cạnh trái
+    ((403, 430), (100, 20), (100, 400, 400, 60)),    # cạnh phải
+    ((97, 397), (-10, -20), (90, 380, 310, 80)),     # góc: đổi cả hai chiều
+    ((403, 463), (-100, 40), (100, 400, 200, 100)),
+    ((403, 463), (9000, 9000), (100, 400, 700, 400)),  # không ra khỏi màn hình
+    ((97, 397), (-9000, -9000), (0, 0, 400, 460)),
+    ((403, 463), (-9000, -9000), (100, 400, 12, 12)),  # không nhỏ quá mức còn cầm được
+    ((97, 397), (9000, 9000), (388, 448, 12, 12)),
+])
+def test_pulling_the_frame_resizes_the_region(qapp, start, by, expected):
+    assert qapp.primaryScreen().geometry() == QRect(0, 0, 800, 800)
+    f = RegionFrame(QRect(100, 400, 300, 60))
+    got = []
+    f.resized.connect(lambda rect, done: got.append((rect, done)))
+    f.show()
+    pull(f, QPoint(*start), QPoint(*by))
+    assert got == [(QRect(*expected), False), (QRect(*expected), True)]
+    assert f.region == QRect(*expected) and f.geometry().contains(f.region)
+    f.close()
+
+
+def test_frame_takes_the_mouse_only_along_its_border(qapp):
+    f = RegionFrame(QRect(100, 400, 300, 60))
+    got = []
+    f.resized.connect(lambda *a: got.append(a))
+    f.show()
+    pull(f, QPoint(250, 397), QPoint(0, 0))   # bấm mà không kéo
+    pull(f, QPoint(250, 430), QPoint(50, 0))  # giữa vùng
+    assert got == []
+    img = f.grab().toImage()
+    ratio = img.width() / f.width()
+    alpha = lambda x, y: img.pixelColor(int((x + 0.5) * ratio), int((y + 0.5) * ratio)).alpha()  # noqa: E731
+    w, h = f.width(), f.height()
+    assert all(alpha(x, y) > 0 for x in range(w) for y in (0, 11, h - 12, h - 1))
+    assert all(alpha(x, y) > 0 for y in range(h) for x in (0, 11, w - 12, w - 1))
+    assert not any(alpha(x, y) for x in range(12, w - 12) for y in range(12, h - 12))
+    f.close()
+
+
+class Screen(FakeCapturer):
+    """Màn hình có một dòng phụ đề ở y = 500 và một dòng khác ở y = 600."""
+
+    def __init__(self):
+        self.count, self.asked = 0, []
+        self.page = np.vstack([subtitle_image([])] * 5 + [subtitle_image(["We should leave right now."], h=200),
+                                                         subtitle_image(["Wait for me outside."], h=200)])
+
+    def grab(self, region):
+        self.count += 1
+        self.asked.append(region)
+        top = 1100 + (region.y - 500) * 2
+        return self.page[int(top):int(top + region.h * 2)]
+
+
+def test_resizing_while_translating_reads_the_new_region(qapp, make, monkeypatch):
+    monkeypatch.setattr(SubtitleOverlay, "reading_time", staticmethod(lambda text: 50))
+    c = make([])
+    c.capturer = Screen()
+    c.start_live(QRect(0, 500, 800, 100), FakeTranslator())
+    session, note = c.session, c.overlay.label
+    assert wait_until(qapp, lambda: note.text() == "[vi] We should leave right now.", 10)
+    pull(c.frame, QPoint(400, 603), QPoint(0, 100), release=False)
+    assert c.overlay.geometry().top() > 700 or c.overlay.geometry().bottom() < 500  # khung dịch tránh ra ngay
+    wait_until(qapp, lambda: False, 0.5)
+    assert {r.h for r in c.capturer.asked} == {100}  # chưa thả chuột thì vẫn đọc vùng cũ
+    QTest.mouseRelease(c.frame, Qt.MouseButton.LeftButton, pos=QPoint(400, 703) - c.frame.pos())
+    assert wait_until(qapp, lambda: "leave" in note.text() and "outside" in note.text(), 10)
+    assert c.session is session and c.capturer.asked[-1] == Rect(0, 500, 800, 200)
+    assert config.load_settings().last_region == [0, 500, 800, 200]
+    pull(c.frame, QPoint(400, 497), QPoint(0, 100))
+    assert wait_until(qapp, lambda: note.text() == "[vi] Wait for me outside.", 10)
+
+
+def test_old_line_goes_away_when_the_new_region_is_empty(qapp, make, monkeypatch):
+    monkeypatch.setattr(SubtitleOverlay, "reading_time", staticmethod(lambda text: 50))
+    c = make([])
+    c.capturer = Screen()
+    c.start_live(QRect(0, 400, 800, 200), FakeTranslator())
+    assert wait_until(qapp, lambda: "leave" in c.overlay.label.text(), 10)
+    pull(c.frame, QPoint(400, 603), QPoint(0, -120))
+    assert wait_until(qapp, lambda: c.overlay.label.text() == "", 5)
+
+
+def test_resizing_while_paused_waits_for_resume(qapp, make):
+    c = make([])
+    c.capturer = Screen()
+    c.start_live(QRect(0, 500, 800, 100), FakeTranslator())
+    assert wait_until(qapp, lambda: "leave" in c.overlay.label.text(), 10)
+    c.toggle_pause()
+    wait_until(qapp, lambda: False, 0.5)
+    count = c.capturer.count
+    pull(c.frame, QPoint(400, 603), QPoint(0, 100))
+    wait_until(qapp, lambda: False, 0.5)
+    assert c.capturer.count == count and "leave" in c.overlay.label.text()
+    c.toggle_pause()
+    assert wait_until(qapp, lambda: "outside" in c.overlay.label.text(), 10)
+
+
+LONG = "Một câu dịch khá dài để kiểm tra việc xuống dòng trong khung nổi. " * 2
+
+
+@pytest.mark.parametrize("build, kind", [(lambda s: SubtitleOverlay(QRect(200, 300, 400, 60), s), "subtitle"),
+                                         (lambda s: SpeechOverlay(QRect(0, 0, 800, 800), s), "speech")])
+def test_pulling_the_caption_box_resizes_it(qapp, build, kind):
+    s = Settings()
+    o = build(s)
+    saved = []
+    o.resized.connect(lambda: saved.append((getattr(s, kind + "_width"), getattr(s, kind + "_height"))))
+    o.show()
+    o.show_translation("Ngắn")
+    box = o.geometry()
+    pull(o, QPoint(box.right() - 2, box.center().y()), QPoint(60, 0))  # cạnh phải: chỉ đổi bề rộng
+    assert o.geometry() == box.adjusted(0, 0, 60, 0) and saved == [(box.width() + 60, 0)]
+    pull(o, QPoint(box.left() + 2, box.top() + 2), QPoint(-40, -50))   # góc trái trên: góc đối diện đứng yên
+    assert o.geometry() == box.adjusted(-40, -50, 60, 0)
+    assert saved[1:] == [(box.width() + 100, box.height() + 50)]
+    middle = o.label.mapTo(o, o.label.rect().center()).y()
+    assert abs(middle - o.height() / 2) < 3  # khung cao hơn chữ thì chữ nằm giữa
+    big = o.geometry()
+    o.show_translation("Câu khác")
+    assert o.geometry() == big  # sang câu khác vẫn giữ kích cỡ
+    pull(o, QPoint(big.left() + 2, big.top() + 2), QPoint(5000, 5000))  # nhỏ nhất vẫn đủ chỗ cho chữ
+    assert o.width() == o.MIN_WIDTH and o.height() >= o.label.heightForWidth(o.label.width())
+    assert o.geometry().bottomRight() == big.bottomRight()
+    o.show_translation(LONG)
+    assert o.height() >= o.label.heightForWidth(o.label.width()) > box.height()  # câu dài thì tự cao thêm
+    o.close()
+    again = build(s)
+    assert again.width() == o.MIN_WIDTH  # lần dịch sau dùng lại kích cỡ đã kéo
+    again.close()
+
+
+def test_caption_box_still_moves_when_dragged_inside(qapp):
+    s = Settings()
+    o = SubtitleOverlay(QRect(200, 300, 400, 60), s)
+    o.show()
+    box = o.geometry()
+    pull(o, box.center(), QPoint(30, 40))
+    assert o.geometry() == box.translated(30, 40) and s.subtitle_width == s.subtitle_height == 0
+    o.close()
+
+
+def test_caption_size_is_saved_and_reset_from_the_options(qapp, make):
+    c = make([subtitle_image([])])
+    c.start_live(QRect(200, 300, 400, 60), FakeTranslator())
+    box = c.overlay.geometry()
+    pull(c.overlay, QPoint(box.right() - 2, box.bottom() - 2), QPoint(80, 90))
+    assert c.overlay.geometry() == box.adjusted(0, 0, 80, 90)
+    saved = config.load_settings()
+    assert (saved.subtitle_width, saved.subtitle_height) == (box.width() + 80, box.height() + 90)
+    assert saved.speech_width == saved.speech_height == 0
+    c.toggle_options()
+    c.panel._reset()
+    assert c.overlay.size() == box.size()
+
+
+@pytest.mark.parametrize("bad", ["5", -3, True, None, 2.5])
+def test_broken_caption_size_is_ignored(bad):
+    assert Settings(subtitle_width=bad, speech_height=bad) == Settings()
 
 
 @pytest.mark.parametrize("bad", ["x", [1, 2, 3], [1, 2, 0, 5], [1, 2, "3", 4], [True, 1, 2, 3], {"x": 1}])

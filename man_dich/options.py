@@ -5,6 +5,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QRawFont
 from PySide6.QtWidgets import QAbstractButton, QScrollArea, QToolButton, QVBoxLayout, QWidget
 
+from . import config
 from .config import Settings
 from .overlay import GAP, Draggable
 
@@ -208,7 +209,7 @@ class OptionsPanel(Draggable):
         self.changed.emit()
 
     def _reset(self):
-        for name, _, _ in OPTIONS:
+        for name in (*(key for key, _, _ in OPTIONS), *config.SIZES):
             setattr(self.settings, name, getattr(Settings, name))
         self.open_page(None)
         self.changed.emit()

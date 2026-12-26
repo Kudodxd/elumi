@@ -7,6 +7,7 @@ _CAN_JOIN_ALL_SPACES = 1 << 0
 _STATIONARY = 1 << 4
 _IGNORES_CYCLE = 1 << 6
 _FULL_SCREEN_AUXILIARY = 1 << 8
+_STYLE_RESIZABLE = 1 << 3
 _STYLE_NONACTIVATING_PANEL = 1 << 7
 FLOAT_BEHAVIOR = _CAN_JOIN_ALL_SPACES | _STATIONARY | _IGNORES_CYCLE | _FULL_SCREEN_AUXILIARY
 FLOAT_LEVEL = 101  # ngang menu bật lên, cao hơn cửa sổ toàn màn hình
@@ -36,18 +37,17 @@ def use_accessory_mode() -> None:
         NSApp.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
 
 
-def float_everywhere(widget, click_through: bool = False) -> None:
+def float_everywhere(widget) -> None:
     if not _on_cocoa():
         return
     window = ns_window(widget)
     window.setLevel_(FLOAT_LEVEL)
     window.setCollectionBehavior_(FLOAT_BEHAVIOR)
     window.setHidesOnDeactivate_(False)
-    if click_through:
-        window.setIgnoresMouseEvents_(True)
     if window.isKindOfClass_(_panel_class()):
-        # Bấm vào khung dịch không cướp tiêu điểm của trình phát video.
-        window.setStyleMask_(window.styleMask() | _STYLE_NONACTIVATING_PANEL)
+        # Bấm vào khung dịch không cướp tiêu điểm của trình phát video. Kéo mép khung thì
+        # app tự đổi kích cỡ, không để macOS làm thay.
+        window.setStyleMask_((window.styleMask() | _STYLE_NONACTIVATING_PANEL) & ~_STYLE_RESIZABLE)
 
 
 def _panel_class():

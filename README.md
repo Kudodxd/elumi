@@ -18,7 +18,11 @@ hình → bật "Màn Dịch", rồi thoát và mở lại app.
 
 - **Dịch phụ đề trực tiếp**: kéo chuột bao quanh dải phụ đề. Bản dịch hiện trong
   khung nổi ngay bên dưới hoặc bên trên. Kéo khung để dời chỗ, bấm ❙❙ để tạm
-  dừng rồi ▶ để dịch tiếp đúng vùng đó, bấm ✕ để dừng hẳn.
+  dừng rồi ▶ để dịch tiếp đúng vùng đó, bấm ✕ để dừng hẳn. Vùng phụ đề to hay nhỏ quá
+  thì kéo cạnh hoặc góc của viền vàng để đổi kích cỡ, không phải chọn lại.
+- **Đổi kích cỡ khung phụ đề**: kéo cạnh hoặc góc của khung, cả khi dịch phụ đề lẫn khi
+  dịch giọng nói. App nhớ kích cỡ riêng cho từng kiểu. Câu dài hơn khung thì khung tự cao
+  thêm. "Đặt lại" trong bảng ⚙ đưa khung về kích cỡ tự tính.
 - **Dịch tiếp vùng phụ đề cũ**: dùng lại vùng của lần trước, không phải kéo chọn.
 - **Dịch một vùng màn hình**: kéo chuột bao quanh vùng cần dịch. Bản dịch đè lên
   chữ gốc. Bấm chuột hoặc Esc để đóng.

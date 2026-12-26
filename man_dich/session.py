@@ -124,21 +124,26 @@ class LiveSession(QObject):
 
     def _read_loop(self):
         tracker, last_sig, text, sure = SubtitleTracker(), None, "", False
-        style, lines, crops = SubtitleStyle(), [], []
+        region, style, lines, crops = self.region, SubtitleStyle(), [], []
         quiet_since, last_read = time.monotonic(), 0.0
         while not self._stop.is_set():
-            if self._paused.is_set():
-                # Lúc chạy tiếp thì đọc lại từ đầu, câu cũ đã có trong bộ nhớ đệm.
+            paused, resized = self._paused.is_set(), region != self.region
+            if paused or resized:
+                # Lúc chạy tiếp hoặc đổi vùng thì đọc lại từ đầu, câu cũ đã có trong bộ nhớ đệm.
                 tracker, last_sig, text, sure = SubtitleTracker(), None, "", False
                 lines, crops, last_read = [], [], 0.0
                 quiet_since = time.monotonic()
-                self._stop.wait(0.1)
-                continue
+                if resized:  # chỗ phụ đề hay hiện đã học được là tính theo vùng cũ
+                    region, style = self.region, SubtitleStyle()
+                if paused:
+                    self._stop.wait(0.1)
+                    continue
+                self._emit(self.cleared)  # câu cũ có thể nằm ngoài vùng mới; còn thì sẽ hiện lại ngay
             started = time.monotonic()
             pace = self._pace(started - quiet_since, not lines)
             pause = min(pace, self.interval) if lines else pace
             try:
-                frame = self.capturer.grab(self.region)
+                frame = self.capturer.grab(region)
                 sig = frame_signature(frame)
                 if frame_changed(last_sig, sig):
                     waiting = tracker.settling or started - last_read >= pace - 0.02

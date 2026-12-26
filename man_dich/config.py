@@ -21,6 +21,8 @@ SPEECH_MODELS = ("qwen", "whisper")
 EDGES = ("none", "shadow", "raised", "depressed", "outline")  # cạnh ký tự của phụ đề
 SHOWS = ("both", "translation", "source")  # khi dịch giọng nói: hiện cả hai, chỉ bản dịch, chỉ lời gốc
 
+SIZES = ("subtitle_width", "subtitle_height", "speech_width", "speech_height")
+
 
 @dataclass
 class Settings:
@@ -39,6 +41,11 @@ class Settings:
     window_opacity: int = 90
     edge: str = "none"
     last_region: list | None = None  # [x, y, rộng, cao] của lần dịch phụ đề gần nhất
+    # Kích cỡ khung phụ đề người dùng đã kéo, khi đọc chữ và khi nghe giọng nói. 0 là tự tính.
+    subtitle_width: int = 0
+    subtitle_height: int = 0
+    speech_width: int = 0
+    speech_height: int = 0
     speech_model: str = SPEECH_MODELS[0]
     speech_language: str = ""  # tên ngôn ngữ theo Qwen3-ASR; rỗng là để máy tự nhận ra
     speech_show: str = "both"
@@ -68,6 +75,10 @@ class Settings:
         r = self.last_region
         if not (isinstance(r, list) and len(r) == 4 and all(type(v) is int for v in r) and min(r[2:]) > 0):
             self.last_region = None
+        for name in SIZES:
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                setattr(self, name, 0)
         if self.speech_model not in SPEECH_MODELS:
             self.speech_model = SPEECH_MODELS[0]
         if not isinstance(self.speech_language, str) or not self.speech_language.isalpha():
