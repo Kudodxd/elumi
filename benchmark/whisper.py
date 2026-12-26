@@ -28,7 +28,7 @@ def main():
         audio = np.frombuffer(sys.stdin.buffer.read(4 * struct.unpack("<I", head)[0]), np.float32)
         t = time.time()
         parts = model.transcribe(audio, language=language, initial_prompt=HINTS.get(language, ""), no_context=True)
-        text = "".join(p.text for p in parts).strip()
+        text = " ".join(p.text.strip() for p in parts).strip()  # thư viện đã bỏ dấu cách đầu khúc
         print(json.dumps({"text": text, "cost": time.time() - t}, ensure_ascii=False), file=out, flush=True)
 
 
