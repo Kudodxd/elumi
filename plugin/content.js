@@ -47,8 +47,13 @@
   toggleButton.title = 'Dịch phụ đề sang tiếng Việt';
   toggleButton.setAttribute('aria-label', toggleButton.title);
   toggleButton.append(logo);
-  const listButton = el('button', 'ytp-button mandich-button', '☰');
+  // Vẽ ☰ thay vì dùng chữ: chữ này nằm thấp hơn giữa dòng nên lệch với các nút của YouTube.
+  const bars = svg('svg', { class: 'mandich-bars', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  bars.append(svg('path', { d: 'M4 7H20M4 12H20M4 17H20' }));
+  const listButton = el('button', 'ytp-button mandich-button');
   listButton.title = 'Xem lại các câu đã qua';
+  listButton.setAttribute('aria-label', listButton.title);
+  listButton.append(bars);
 
   // Bấm vào phần của plugin thì trình phát không được hiểu là bấm tạm dừng.
   for (const part of [card, lines, list]) {
