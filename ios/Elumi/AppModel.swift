@@ -124,9 +124,8 @@ final class AppModel {
         }
         var before = used()
         while (try? await Task.sleep(for: .seconds(20))) != nil {
-            let now = used(), away = UIApplication.shared.applicationState == .background
-            journal.add(String(format: "CPU %.0f%% của một nhân, còn %d MB, nhiệt %d%@", (now - before) / 20 * 100, os_proc_available_memory() / 1_048_576,
-                               ProcessInfo.processInfo.thermalState.rawValue, away ? ", ở nền" : ""))
+            let now = used()
+            journal.add(String(format: "CPU %.0f%% của một nhân", (now - before) / 20 * 100))
             before = now
         }
     }
