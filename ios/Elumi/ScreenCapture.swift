@@ -5,13 +5,13 @@ import ScreenCaptureKit
 /// Chạy tiếp được khi app ở nền nhờ chế độ nền `screen-capture` trong Info.plist.
 final class ScreenCapture: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCStreamDelegate {
     private let sound: Bool
-    private let onFrame: (CVPixelBuffer, CGImagePropertyOrientation) -> Void
+    private let onFrame: (CVPixelBuffer, CGImagePropertyOrientation?) -> Void
     private let onSound: (CMSampleBuffer) -> Void
     private let onChange: (_ running: Bool, _ note: String) -> Void
     private var stream: SCStream?
     private let queue = DispatchQueue(label: "elumi.capture", qos: .userInitiated)
 
-    init(sound: Bool, onFrame: @escaping (CVPixelBuffer, CGImagePropertyOrientation) -> Void,
+    init(sound: Bool, onFrame: @escaping (CVPixelBuffer, CGImagePropertyOrientation?) -> Void,
          onSound: @escaping (CMSampleBuffer) -> Void, onChange: @escaping (Bool, String) -> Void) {
         (self.sound, self.onFrame, self.onSound, self.onChange) = (sound, onFrame, onSound, onChange)
     }
@@ -67,7 +67,8 @@ final class ScreenCapture: NSObject, SCContentSharingPickerObserver, SCStreamOut
         guard type == .screen, let image = sample.imageBuffer,
               let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
               info[.status] as? Int == SCFrameStatus.complete.rawValue else { return }
+        // iPadOS 27.2 không gửi hướng này: lúc đó Reader tự tìm.
         let turned = (info[.videoOrientation] as? NSNumber).flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) }
-        onFrame(image, turned ?? .up)
+        onFrame(image, turned)
     }
 }

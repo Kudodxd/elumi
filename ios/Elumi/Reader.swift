@@ -34,35 +34,66 @@ final class Reader {
 
     func stop() { task?.cancel() }
 
+    /// Elumi có đang ở nền không, có che kín màn hình không, và màn hình đang xoay hướng nào (chỉ đúng khi không ở nền).
+    @MainActor private static func window() -> (away: Bool, covering: Bool, turned: CGImagePropertyOrientation) {
+        let away = UIApplication.shared.applicationState == .background
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return (away, false, .up) }
+        let covering = !away && scene.effectiveGeometry.coordinateSpace.bounds.width > scene.screen.bounds.width * 0.9
+        return switch scene.effectiveGeometry.interfaceOrientation {
+        case .landscapeRight: (away, covering, .left)
+        case .landscapeLeft: (away, covering, .right)
+        case .portraitUpsideDown: (away, covering, .down)
+        default: (away, covering, .up)
+        }
+    }
+
     private func run(_ ocr: Ocr, _ onText: (String) -> Void, _ onNote: (String) -> Void) async throws {
         let clock = ContinuousClock()
         var tracker = SubtitleTracker(), style = SubtitleStyle()
-        var area = CGRect.null, seen: [Int] = [], text = "", sure = false, any = false
+        var area = CGRect.null, seen: [Int] = [], text = "", sure = false, clear = false, any = false
         var pictured = clock.now - .seconds(60), quiet = clock.now, reported = clock.now, reads = 0, spent = 0.0, described = ""
+        var turned = CGImagePropertyOrientation.up, good = clock.now  // good: lần cuối đọc được chữ chắc chắn, hoặc vừa xem lại hướng
         while true {
             try Task.checkCancellation()
             let started = clock.now
             let (frame, wanted) = lock.withLock { defer { newest = nil }; return (newest, self.area) }
             if wanted != area { (area, tracker, style, seen, text, any) = (wanted, .init(), .init(), [], "", false) }
-            if let frame {
+            if var frame {
                 any = true
-                let what = "\(frame.width)x\(frame.height) \(frame.format) xoay \(frame.turned.rawValue)"
+                let app = await MainActor.run { Self.window() }
+                if frame.turned == nil {
+                    // Elumi đang hiện thì cửa sổ của nó biết hướng. Ở nền thì giữ hướng cuối, và tự xem lại khi lâu không đọc ra chữ.
+                    var now = app.away ? turned : app.turned
+                    if app.away && started - good > .seconds(4) {
+                        good = started
+                        frame.turned = turned
+                        if let small = frame.bitmap(CGRect(x: 0, y: 0, width: 1, height: 1), step: 3), let more = try ocr.turnsToUpright(small) {
+                            now = Frame.turns[(Frame.turns.firstIndex(of: turned)! + more) % 4]
+                        }
+                    }
+                    if now != turned { (turned, tracker, style, seen, text) = (now, .init(), .init(), [], "") }
+                    frame.turned = turned
+                }
+                let what = "\(frame.width)x\(frame.height) \(frame.format) xoay \(frame.turned!.rawValue)"
                 if what != described { onNote("khung hình \(what)") }
                 described = what
                 if started - pictured > .seconds(2), let small = frame.bitmap(CGRect(x: 0, y: 0, width: 1, height: 1), step: 3) {
                     pictured = started
-                    let away = await MainActor.run { UIApplication.shared.applicationState == .background }
-                    lock.withLock { pictures = (away ? small : pictures.outside, small) }
+                    lock.withLock { pictures = (app.away ? small : pictures.outside, small) }
                 }
-                if let image = frame.bitmap(area) {
+                if app.covering {
+                    (seen, text) = ([], "")  // cả màn hình là Elumi, không có phụ đề nào để đọc
+                } else if let image = frame.bitmap(area) {
                     let now = image.signature
                     if seen.isEmpty || zip(seen, now).contains(where: { abs($0 - $1) > 10 }) {
                         let lines = try ocr.read(image, style: &style)
                         (seen, text) = (now, linesToText(lines))
                         sure = looksComplete(text) && lines.allSatisfy { $0.score >= 0.95 }
+                        clear = lines.contains { $0.score >= 0.9 && $0.text.count > 1 && $0.box.x1 - $0.box.x0 > 1.5 * $0.box.height }
                         reads += 1
                         spent += (clock.now - started) / .seconds(1)
                     }
+                    if clear { good = started }
                 }
             }
             let new = any ? tracker.feed(text, sure: sure) : nil

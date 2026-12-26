@@ -6,9 +6,12 @@ import ImageIO
 /// Khung hình gần nhất của màn hình. Đổi sang BGR bằng CPU, vì app chạy nền không được dùng card đồ hoạ.
 struct Frame {
     let buffer: CVPixelBuffer
-    let turned: CGImagePropertyOrientation
+    var turned: CGImagePropertyOrientation?  // nil: hệ thống không cho biết
 
-    private var sideways: Bool { [.left, .right, .leftMirrored, .rightMirrored].contains(turned) }
+    /// Bốn hướng, mỗi hướng sau là xoay thêm 90° theo chiều kim đồng hồ.
+    static let turns: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
+
+    private var sideways: Bool { turned == .left || turned == .right }
     var width: Int { sideways ? CVPixelBufferGetHeight(buffer) : CVPixelBufferGetWidth(buffer) }
     var height: Int { sideways ? CVPixelBufferGetWidth(buffer) : CVPixelBufferGetHeight(buffer) }
 
