@@ -48,7 +48,9 @@ actor AppleTranslator {
 
     func translate(_ text: String, context: [String]) async throws -> String {
         let recognizer = NLLanguageRecognizer()
-        recognizer.languageConstraints = Self.known
+        // Câu có chữ Hán, kana hay Hangul thì chắc chắn không phải tiếng Việt, dù các câu trước là gì.
+        let asian = text.range(of: "[\\u3041-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af]", options: .regularExpression) != nil
+        recognizer.languageConstraints = asian ? [.simplifiedChinese, .traditionalChinese, .japanese, .korean] : Self.known
         recognizer.processString((context + [text, text]).joined(separator: "\n"))
         let code = recognizer.dominantLanguage?.rawValue ?? "en"
         if code == "vi" { return text }

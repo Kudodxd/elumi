@@ -85,3 +85,78 @@ private func boxes(_ value: Any) -> [Box] {
     #expect(looksComplete("Where is everybody?”") && looksComplete("行こう。"))
     #expect(!looksComplete("as if it") && !looksComplete(""))
 }
+
+/// Màn hình giả 295×205: trang có chữ đứng yên, video có phần hình nhiễu và phần nền đứng yên, cửa sổ nổi có chữ luôn đổi.
+private struct Screen {
+    var random = SystemRandomNumberGenerator()
+    var finder = VideoArea()
+    var frame = 0
+    let subtitle = (x: 60..<140, y: 118..<124)
+
+    /// moving: phần đang chuyển động trong video. Phụ đề hiện 2 giây rồi tắt 2 giây, ngay từ khung đầu.
+    mutating func play(_ frames: Int, video: (x: Range<Int>, y: Range<Int>), moving: (x: Range<Int>, y: Range<Int>)? = nil, still: UInt8 = 0, scrolling: Bool = false) {
+        let moving = moving ?? video
+        for turn in 0..<frames {
+            frame += 1
+            var bgr = [UInt8](repeating: 0, count: 295 * 205 * 3)
+            for y in 0..<205 {
+                for x in 0..<295 {
+                    let p = (y * 295 + x) * 3, shift = scrolling ? turn * 7 : 0
+                    var c: (UInt8, UInt8, UInt8)
+                    if video.x ~= x && video.y ~= y {
+                        c = (still, still, still)
+                        if moving.x ~= x && moving.y ~= y { let v = UInt8.random(in: 20...250, using: &random); c = (v, v, v) }
+                        if subtitle.x ~= x && subtitle.y ~= y && turn / 8 % 2 == 0 && (x / 2 + turn / 16) % 3 < 2 { c = (255, 255, 255) }
+                    } else { c = ((y + shift) / 3 * 7 + x / 5 * 3) % 11 < 3 ? (230, 230, 230) : (15, 15, 15) }
+                    if (200..<290) ~= x && (170..<190) ~= y { c = (x + frame) % 5 == 0 ? (255, 255, 255) : (58, 22, 14) }
+                    (bgr[p], bgr[p + 1], bgr[p + 2]) = c
+                }
+            }
+            finder.feed(bgr, width: 295, height: 205, own: (14, 22, 58))
+        }
+    }
+
+    func found(_ x: Range<Int>, _ y: Range<Int>) -> Bool {
+        guard let b = finder.box else { return false }
+        return abs(b.x0 * 295 - Double(x.lowerBound)) <= 3 && abs(b.x1 * 295 - Double(x.upperBound)) <= 3
+            && abs(b.y0 * 205 - Double(y.lowerBound)) <= 3 && abs(b.y1 * 205 - Double(y.upperBound)) <= 3
+    }
+
+    func accepts(_ x: Range<Int>, _ y: Range<Int>) -> Bool {
+        finder.maybeSubtitle(Box(Double(x.lowerBound) / 295, Double(y.lowerBound) / 205, Double(x.upperBound) / 295, Double(y.upperBound) / 205))
+    }
+    var readsSubtitle: Bool { accepts(subtitle.x, subtitle.y) }
+    var readsPage: Bool { accepts(20..<120, 135..<141) || accepts(210..<280, 40..<46) }  // tiêu đề dưới video, cột gợi ý
+}
+
+@Test func findingTheVideo() {
+    var screen = Screen()
+    let page = (x: 10..<190, y: 20..<130), full = (x: 0..<295, y: 0..<205)
+    screen.play(2, video: page)
+    #expect(screen.finder.box == nil && !screen.readsPage)
+    screen.play(6, video: page)
+    #expect(screen.found(page.x, page.y) && screen.readsSubtitle && !screen.readsPage)
+    screen.play(8, video: page, scrolling: true)  // cuộn trang một lúc rồi thôi
+    screen.play(3, video: page)
+    #expect(screen.readsSubtitle && !screen.readsPage)
+    screen.play(30, video: page)
+    #expect(screen.found(page.x, page.y))
+    screen.play(2, video: full)
+    #expect(screen.readsSubtitle)
+    screen.play(16, video: full)
+    #expect(screen.found(full.x, full.y) && screen.readsSubtitle)
+    screen.play(16, video: page)  // thu nhỏ lại
+    #expect(screen.readsSubtitle && !screen.readsPage)
+    screen.play(40, video: page, moving: (page.x, 20..<110))  // phim có dải đen ở dưới
+    #expect(screen.found(page.x, page.y))
+}
+
+@Test func subtitleOverStillScene() {
+    // Chỉ một góc nhỏ chuyển động, phụ đề nằm trên nền đứng yên ở chỗ khác.
+    var screen = Screen()
+    let page = (x: 10..<190, y: 20..<130), head = (x: 130..<185, y: 25..<70)
+    screen.play(20, video: page, moving: head, still: 90)
+    #expect(screen.readsSubtitle && !screen.readsPage)
+    screen.play(6, video: page, moving: head, still: 90)
+    #expect(screen.readsSubtitle && !screen.readsPage)
+}

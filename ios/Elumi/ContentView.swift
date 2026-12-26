@@ -213,19 +213,19 @@ struct PastView: View {
 /// Kéo trên ảnh màn hình để chọn chỗ có phụ đề.
 struct AreaPicker: View {
     let picture: CGImage?
-    @Binding var area: CGRect
+    @Binding var area: CGRect?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 12) {
             if let picture {
-                Text("Kéo một khung quanh chỗ hiện phụ đề").font(.headline)
-                PictureWithBox(image: picture, area: $area)
+                Text(area == nil ? "Elumi đang tự tìm phụ đề. Nếu tìm sai, kéo một khung quanh chỗ hiện phụ đề." : "Kéo một khung quanh chỗ hiện phụ đề").font(.headline)
+                PictureWithBox(image: picture, area: Binding(get: { area ?? .zero }, set: { area = $0 }))
             } else {
                 Text("Chưa có ảnh màn hình. Mở video lên vài giây rồi quay lại đây.")
             }
             HStack {
-                Button("Nửa dưới màn hình") { area = CGRect(x: 0, y: 0.5, width: 1, height: 0.5) }
+                Button("Tự tìm phụ đề") { area = nil }.disabled(area == nil)
                 Button("Xong") { dismiss() }.fontWeight(.bold)
             }
             .buttonStyle(.bordered)

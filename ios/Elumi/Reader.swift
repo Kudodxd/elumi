@@ -8,15 +8,15 @@ import UIKit
 final class Reader {
     private let lock = NSLock()
     private var newest: Frame?  // lấy ra là trả ngay, vì hệ thống chỉ có vài khung để dùng xoay vòng
-    private var area: CGRect
+    private var area: CGRect?  // nil là tự tìm phụ đề
     private var frames = 0
     private var pictures: (outside: Bitmap?, any: Bitmap?)
     private var task: Task<Void, Never>?
 
-    init(area: CGRect) { self.area = area }
+    init(area: CGRect?) { self.area = area }
 
     func take(_ frame: Frame) { lock.withLock { (newest, frames) = (frame, frames + 1) } }
-    func use(_ area: CGRect) { lock.withLock { self.area = area } }
+    func use(_ area: CGRect?) { lock.withLock { self.area = area } }
 
     /// Ảnh màn hình để chọn vùng: outside là màn hình lúc Elumi không hiện, nếu có.
     func picture(outside: Bool) -> Bitmap? { lock.withLock { outside ? pictures.outside ?? pictures.any : pictures.any } }
@@ -37,19 +37,30 @@ final class Reader {
     private func run(_ ocr: Ocr, _ onText: (String) -> Void, _ onNote: (String) -> Void) async throws {
         let clock = ContinuousClock()
         var tracker = SubtitleTracker(), style = SubtitleStyle()
+        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+        var finder = VideoArea(), looked = clock.now - .seconds(1), top = 0.5
         var area = CGRect.null, seen: [Int] = [], text = "", sure = false, any = false
         var pictured = clock.now - .seconds(60), quiet = clock.now, reported = clock.now, reads = 0, spent = 0.0, described = ""
         while true {
             try Task.checkCancellation()
             let started = clock.now
             let (frame, wanted) = lock.withLock { defer { newest = nil }; return (newest, self.area) }
-            if wanted != area { (area, tracker, style, seen, text, any) = (wanted, .init(), .init(), [], "", false) }
+            if wanted == nil, started - looked > .milliseconds(230), let small = frame?.bitmap(whole, step: 8) {
+                let before = finder.box
+                finder.feed(small.data, width: small.width, height: small.height, own: Ocr.ownBackground)
+                looked = started
+                if let box = finder.box, box != before { onNote(String(format: "video ở %.2f–%.2f × %.2f–%.2f", box.x0, box.x1, box.y0, box.y1)) }
+                let middle = min(0.5, finder.box.map { ($0.y0 + $0.y1) / 2 } ?? 0.5)
+                if abs(middle - top) > 0.08 { top = middle }
+            }
+            let place = wanted ?? CGRect(x: 0, y: top, width: 1, height: 1 - top)
+            if place != area { (area, tracker, style, seen, text, any) = (place, .init(), .init(), [], "", false) }
             if let frame {
                 any = true
                 let what = "\(frame.width)x\(frame.height) \(frame.format) xoay \(frame.turned.rawValue)"
                 if what != described { onNote("khung hình \(what)") }
                 described = what
-                if started - pictured > .seconds(2), let picture = frame.bitmap(CGRect(x: 0, y: 0, width: 1, height: 1)) {
+                if started - pictured > .seconds(2), let picture = frame.bitmap(whole) {
                     pictured = started
                     let away = await MainActor.run { UIApplication.shared.applicationState == .background }
                     lock.withLock { pictures = (away ? picture : pictures.outside, picture) }
@@ -57,7 +68,10 @@ final class Reader {
                 if let image = frame.bitmap(area) {
                     let now = image.signature
                     if seen.isEmpty || zip(seen, now).contains(where: { abs($0 - $1) > 10 }) {
-                        let lines = try ocr.read(image, style: &style)
+                        let (w, h) = (Double(image.width), Double(image.height))
+                        let lines = try ocr.read(image, style: &style, keep: { b in
+                            wanted != nil || finder.maybeSubtitle(Box(b.x0 / w, top + b.y0 / h * (1 - top), b.x1 / w, top + b.y1 / h * (1 - top)))
+                        })
                         (seen, text) = (now, linesToText(lines))
                         sure = looksComplete(text) && lines.allSatisfy { $0.score >= 0.95 }
                         reads += 1

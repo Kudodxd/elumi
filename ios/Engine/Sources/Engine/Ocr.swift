@@ -81,9 +81,9 @@ public final class Ocr {
         net_close(recognizer)
     }
 
-    /// Các dòng chữ trong ảnh. style: kiểu phụ đề đã học, để bỏ chữ của cảnh phim.
-    public func read(_ image: Bitmap, style: inout SubtitleStyle) throws -> [Line] {
-        let found = try detect(image).filter { !isOwn(image.edgeColour($0)) }
+    /// Các dòng chữ trong ảnh. style: kiểu phụ đề đã học, để bỏ chữ của cảnh phim. keep: khung chữ nào đáng đọc.
+    public func read(_ image: Bitmap, style: inout SubtitleStyle, keep: (Box) -> Bool = { _ in true }) throws -> [Line] {
+        let found = try detect(image).filter { !isOwn(image.edgeColour($0)) && keep($0) }
         let boxes = style.select(found, gap: 1.2)
         return try boxes.compactMap { box in
             let area = padded(box, boxes, image)

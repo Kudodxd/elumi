@@ -35,10 +35,10 @@ final class AppModel {
             known = [:]
         }
     }
-    /// Vùng phụ đề, theo tỉ lệ 0…1 của màn hình. Lúc đầu là nửa dưới.
-    var area = NSCoder.cgRect(for: saved.string(forKey: "area") ?? "{{0, 0.5}, {1, 0.5}}") {
+    /// Vùng phụ đề, theo tỉ lệ 0…1 của màn hình. nil là tự tìm phụ đề trong video.
+    var area = saved.string(forKey: "area").map(NSCoder.cgRect) {
         didSet {
-            saved.set(NSCoder.string(for: area), forKey: "area")
+            saved.set(area.map(NSCoder.string), forKey: "area")
             reader?.use(area)
         }
     }
@@ -102,7 +102,7 @@ final class AppModel {
         pip.onPause = { [weak self] in self?.pause($0) }
         if engine == .local { Task { _ = try? await local.translate("Hello.") } }  // mở model trước câu đầu tiên
         load = Task { await noteLoad() }
-        journal.add("bắt đầu: \(mode.rawValue), dịch bằng \(engine.rawValue), vùng \(NSCoder.string(for: area))")
+        journal.add("bắt đầu: \(mode.rawValue), dịch bằng \(engine.rawValue), vùng \(area.map(NSCoder.string) ?? "tự tìm")")
     }
 
     func stop() {
