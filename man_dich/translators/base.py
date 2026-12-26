@@ -95,11 +95,21 @@ class PoliteTranslator:
         return RateLimited(f"{self.name} đang chặn vì gọi quá nhiều. Thử lại sau {wait_text(seconds)}.", seconds)
 
     def translate(self, texts, target, context=()):
+        return self._ask(self.inner.translate, texts, target, context)
+
+    def define(self, word, sentence, target) -> list[str]:
+        """Nghĩa của từ trong câu, rồi nghĩa thường gặp nếu khác. Bộ dịch không có cách hỏi riêng
+        thì dịch từ đó, lấy câu làm ngữ cảnh."""
+        if hasattr(self.inner, "define"):
+            return self._ask(self.inner.define, word, sentence, target)
+        return self.translate([word], target, (sentence,))
+
+    def _ask(self, question, *args):
         left = self.backoff.enter()
         if left > 0:
             raise self._paused(left)
         try:
-            result = self.inner.translate(texts, target, context)
+            result = question(*args)
         except RateLimited as e:
             self.backoff.blocked(e.retry_after)
             raise self._paused(self.backoff.remaining()) from e
@@ -119,6 +129,9 @@ class CachedTranslator:
         self.inner, self.size = inner, size
         self._cache: OrderedDict = OrderedDict()
         self._lock = threading.Lock()
+
+    def define(self, word, sentence, target) -> list[str]:
+        return self.inner.define(word, sentence, target)  # không nhớ: câu khác thì nghĩa có thể khác
 
     def translate(self, texts, target, context=()):
         keys = [(target, cache_key(t)) for t in texts]

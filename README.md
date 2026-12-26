@@ -28,6 +28,13 @@ hình → bật "Màn Dịch", rồi thoát và mở lại app.
   trong cửa sổ app. Bảng xếp giống phần Tùy chọn của phụ đề YouTube: phông, màu, cỡ
   chữ, nền ôm sát chữ, cửa sổ (cả khung), độ mờ và kiểu cạnh ký tự. Chọn là đổi ngay
   và được nhớ cho lần sau. Chưa dịch gì thì app hiện một khung mẫu để xem thử.
+- **Xem nghĩa của từ**: khi dịch giọng nói, rê chuột lên dòng lời gốc (câu đứng yên
+  khoảng 2,5 giây để kịp bấm) rồi bấm vào một từ. Thẻ nghĩa hiện từ đó, cách đọc (pinyin
+  hoặc kana) và nghĩa. Khi dịch phụ đề trực tiếp, lời gốc nằm trong video nên bấm từ trong
+  bảng "Các câu đã qua". Xem mục "Nghĩa của từ" ở dưới.
+- **Các câu đã qua**: bấm ☰ trên khung phụ đề, hoặc mở từ cửa sổ app hay biểu tượng 译,
+  để xem lại lời gốc và bản dịch của câu bị lỡ. Câu nào chưa kịp dịch thì bấm "Dịch câu
+  này". App giữ 2000 câu gần nhất, chỉ trong bộ nhớ: thoát app là hết.
 - Phím tắt, dùng được cả khi video đang toàn màn hình: **⌃⌥D** dịch lại vùng cũ
   hoặc dừng, **⌃⌥P** tạm dừng hoặc dịch tiếp, **⌃⌥R** chọn vùng phụ đề mới,
   **⌃⌥V** bắt đầu hoặc dừng dịch giọng nói.
@@ -67,6 +74,13 @@ phần chữ đọc được gửi đi, không gửi hình ảnh. Bộ dịch đ
 báo lỗi, không tự chuyển sang dịch vụ khác. Nếu bộ dịch trên máy hỏng, cửa sổ app
 có nút chuyển sang Google để bạn tự quyết. Đổi bộ dịch lúc đang dịch phụ đề thì câu
 kế tiếp dùng ngay bộ mới.
+
+## Nghĩa của từ
+
+- Nghĩa do bộ dịch đang chọn trả lời, không phải từ điển, nên có thể sai. Với Hy-MT3, app
+  hỏi hai lần: nghĩa trong câu, rồi nghĩa khi từ đứng riêng. Hai nghĩa khác nhau thì hiện cả hai.
+- Tách từ và cách đọc là của macOS. Tiếng Nhật được ghép theo từ điển Nhật có sẵn trong app
+  Từ điển, nên cần bật từ điển đó thì 借りました mới là một từ.
 
 ## Nghe giọng nói
 

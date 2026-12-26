@@ -1,5 +1,6 @@
 """Cửa sổ điều khiển, biểu tượng thanh menu và phần nối các bộ phận với nhau."""
 import threading
+from collections import deque
 
 from PySide6.QtCore import QObject, QRect, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QCursor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter, QPixmap
@@ -8,17 +9,19 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout
 
 from . import capture, config
 from .capture import Rect, ScreenCapturer
+from .history import LIMIT, HistoryPanel, Sentence
 from .hotkeys import HotKeys
 from .languages import TARGETS
 from .macos import activate_app, use_accessory_mode
 from .ocr import LIVE_SIDE, SCREEN_SIDE, OcrEngine
 from .options import OptionsPanel, place_panel
-from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay
+from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay, WordCard
 from .session import LiveSession, RegionJob
 from .speech.asr import LANGUAGES
 from .speech.audio import SystemAudio
 from .speech.models import SPEECH_MODELS
 from .speech.session import SpeechSession
+from .textutil import normalize
 from .translators import ENGINES, TranslateError, make_translator, parse_names
 
 LIVE, REGION = "live", "region"
@@ -52,6 +55,7 @@ class ControlWindow(QWidget):
     again = Signal()
     speech = Signal()
     options = Signal()
+    history = Signal()
     changed = Signal()
 
     def __init__(self, settings: config.Settings):
@@ -133,6 +137,9 @@ class ControlWindow(QWidget):
         self.options_button = QPushButton("⚙\ufe0e  Phông, cỡ chữ, màu…")
         self.options_button.clicked.connect(self.options)
         self.form.addRow("Kiểu phụ đề", self.options_button)
+        self.history_button = QPushButton("☰  Các câu đã qua…")
+        self.history_button.clicked.connect(self.history)
+        self.form.addRow("Xem lại", self.history_button)
 
         self.privacy = QLabel()
         self.privacy.setWordWrap(True)
@@ -235,6 +242,7 @@ class ControlWindow(QWidget):
 
 class Controller(QObject):
     engine_ready = Signal(str, str)  # bộ dịch, lỗi nếu có
+    answered = Signal(object, object, str)  # hàm nhận, câu trả lời, lỗi nếu có
 
     def __init__(self, settings=None, capturer=None, has_permission=capture.has_permission,
                  translator_factory=make_translator, speech_models=None, audio_factory=SystemAudio):
@@ -251,6 +259,9 @@ class Controller(QObject):
         self._translator = None
         self.session = self.job = self.overlay = self.frame = self.in_place = None
         self.panel = self.sample = None  # bảng tùy chọn phụ đề và khung mẫu khi chưa dịch gì
+        self.sentences = deque(maxlen=LIMIT)  # các câu đã qua, chỉ nằm trong bộ nhớ
+        self._said = {}  # câu nói đang chờ bản dịch, theo số thứ tự
+        self.history = self.card = None  # bảng các câu đã qua và thẻ nghĩa của từ
         self.selectors = []
         self.hotkeys = None
 
@@ -261,8 +272,10 @@ class Controller(QObject):
         self.window.again.connect(self.live_again)
         self.window.speech.connect(self.start_speech)
         self.window.options.connect(self.toggle_options)
+        self.window.history.connect(self.toggle_history)
         self.window.changed.connect(self._settings_changed)
         self.engine_ready.connect(self._engine_ready)
+        self.answered.connect(self._answered)
         self._prepared = None
 
         self.tray = QSystemTrayIcon(app_icon(), self)
@@ -275,6 +288,7 @@ class Controller(QObject):
         self.pause_action = menu.addAction("Tạm dừng", self.toggle_pause)
         self.stop_action = menu.addAction("Dừng dịch  ⌃⌥D", self.stop_live)
         menu.addSeparator()
+        menu.addAction("Các câu đã qua", self.toggle_history)
         menu.addAction("Mở cửa sổ Màn Dịch", self.show_window)
         quit_action: QAction = menu.addAction("Thoát")
         quit_action.triggered.connect(QApplication.quit)
@@ -451,6 +465,7 @@ class Controller(QObject):
         self.session.untranslated.connect(self._live_untranslated)
         self.session.changed.connect(lambda: self.overlay and self.overlay.source_changed())
         self.session.cleared.connect(lambda: self.overlay and self.overlay.source_cleared())
+        self.session.noted.connect(self._subtitle_noted)
         self.session.failed.connect(self._live_failed)
         self.frame.show()
         self.overlay.show()
@@ -498,6 +513,9 @@ class Controller(QObject):
         self.overlay.closed.connect(self.stop_live)
         self.overlay.pause_toggled.connect(self.toggle_pause)
         self.overlay.options_clicked.connect(self.toggle_options)
+        self.overlay.history_clicked.connect(self.toggle_history)
+        self.overlay.word_clicked.connect(lambda source, word, at: self.look_up(
+            source, word, QRect(at.x(), self.overlay.y(), 1, self.overlay.height())))
 
     # Tùy chọn phụ đề
 
@@ -506,6 +524,7 @@ class Controller(QObject):
         if self.panel:
             self.close_options()
             return
+        self.close_history()
         overlay = self.overlay
         if not overlay:
             screen = self.window.screen() or QGuiApplication.primaryScreen()
@@ -533,6 +552,95 @@ class Controller(QObject):
                 w.close()
                 w.deleteLater()
         self.panel = self.sample = None
+
+    # Xem lại câu và tra từ
+
+    def toggle_history(self):
+        if self.history:
+            self.close_history()
+            return
+        self.close_options()  # hai bảng cùng đứng cạnh khung phụ đề
+        beside = self.overlay.keep_clear() if self.overlay else self.window.geometry()
+        screen = (QGuiApplication.screenAt(beside.center()) or QGuiApplication.primaryScreen()).geometry()
+        self.history = HistoryPanel(self.sentences, min(560, round(screen.height() * 0.6)))
+        self.history.closed.connect(self.close_history)
+        self.history.view.picked.connect(
+            lambda source, word, at: self.look_up(source, word, QRect(at.x(), at.y() - 12, 1, 24)))
+        self.history.view.wanted.connect(self._translate_missed)
+        self.history.move(place_panel(beside, self.history.size(), screen))
+        self.history.show()
+
+    def close_history(self):
+        if self.history:
+            self.history.close()
+            self.history.deleteLater()
+        self.history = None
+
+    def _note(self, source: str, text: str = "") -> Sentence:
+        sentence = Sentence(source, text)
+        self.sentences.append(sentence)
+        if self.history:
+            self.history.view.add(sentence)
+        return sentence
+
+    def _note_text(self, sentence: Sentence, text: str, error: str = ""):
+        sentence.text = text
+        if self.history:
+            self.history.view.write(sentence, error)
+
+    def _subtitle_noted(self, source: str, text: str):
+        last = self.sentences[-1] if self.sentences else None
+        if text:
+            if sentence := next((s for s in reversed(self.sentences) if s.source == source), None):
+                self._note_text(sentence, text)
+        elif not last or not normalize(source).startswith(normalize(last.source)):
+            self._note(source)
+        elif normalize(source) != normalize(last.source):  # phụ đề tự động đang dài thêm: vẫn là câu đó
+            last.source = source
+            self._note_text(last, "")
+
+    def _translate_missed(self, sentence: Sentence):
+        self._ask(lambda translator, target: translator.translate([sentence.source], target)[0],
+                  lambda text, error: self._note_text(sentence, text or "", error))
+
+    def look_up(self, source: str, word, near: QRect):
+        """Hiện thẻ nghĩa của từ vừa bấm, cạnh chỗ bấm."""
+        self.close_card()
+        screen = QGuiApplication.screenAt(near.center()) or QGuiApplication.primaryScreen()
+        self.card = card = WordCard(word, near, screen.geometry())
+        card.closed.connect(self.close_card)
+        card.show()
+        self._ask(lambda translator, target: translator.define(word.text, source, target),
+                  lambda meanings, error: self.card is card and card.show_meaning(meanings or [error]))
+
+    def close_card(self):
+        if self.card:
+            self.card.close()
+            self.card.deleteLater()
+        self.card = None
+
+    def _ask(self, question, receiver):
+        """Hỏi bộ dịch ở luồng nền; receiver(câu trả lời, lỗi) chạy ở luồng giao diện."""
+        target = self.settings.target
+        try:
+            translator = self._get_translator()
+        except TranslateError as e:
+            receiver(None, str(e))
+            return
+
+        def work():
+            try:
+                answer, error = question(translator, target), ""
+            except TranslateError as e:
+                answer, error = None, str(e)
+            except Exception as e:
+                answer, error = None, f"Lỗi khi dịch: {e}"
+            self.answered.emit(receiver, answer, error)
+
+        threading.Thread(target=work, name="tra-tu", daemon=True).start()
+
+    def _answered(self, receiver, answer, error: str):
+        receiver(answer, error)
 
     # Dịch giọng nói
 
@@ -565,6 +673,7 @@ class Controller(QObject):
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         self.overlay = SpeechOverlay(screen.geometry(), s)
         self._connect_overlay()
+        self._said = {}
         hint = " ".join(name for name, _ in parse_names(s.names))  # để nghe đúng các tên riêng
         self.session = SpeechSession(self.audio_factory(), model, translator, s.target,
                                      s.speech_language, hint)
@@ -579,6 +688,8 @@ class Controller(QObject):
         self._set_running(True)
 
     def _speech_heard(self, number: int, text: str, final: bool):
+        if final and text:
+            self._said[number] = self._note(text)
         if not self.overlay:
             return
         if self.settings.speech_show == "both":
@@ -588,6 +699,10 @@ class Controller(QObject):
 
     def _speech_translated(self, number: int, text: str, final: bool):
         self._translator_works()
+        if final and number in self._said:
+            self._note_text(self._said.pop(number), text)
+        elif final and text:  # nói sẵn bằng ngôn ngữ đích
+            self._note(text, text)
         if self.overlay:
             self.overlay.show_speech(number, text, final)
 
@@ -644,6 +759,8 @@ class Controller(QObject):
         if isinstance(session, SpeechSession):
             session.stop(2.0)
         self.close_in_place()
+        self.close_history()
+        self.close_card()
         self._close_selectors()
         self.tray.hide()
         for engine in ENGINES.values():

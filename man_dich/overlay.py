@@ -3,8 +3,9 @@ from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QRectF, Qt, QTimer, Sig
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
-from .caption import CaptionLabel, caption_font, with_opacity
+from .caption import CaptionLabel, WordLabel, caption_font, with_opacity
 from .macos import activate_app, float_everywhere
+from .words import Word
 
 FLOATING = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.NoDropShadowWindowHint)
@@ -61,6 +62,71 @@ class Draggable(_Floating):
 
     def mouseReleaseEvent(self, _):
         self._drag = None
+
+
+class Card(Draggable):
+    """Bảng nổi nền tối, dùng cho thẻ nghĩa của từ và các câu đã qua."""
+
+    closed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.close_button = QToolButton()
+        self.close_button.setText("✕")
+        self.close_button.setToolTip("Đóng")
+        self.close_button.setStyleSheet("color: #f1f1f1; border: none; font-size: 13px;")
+        self.close_button.clicked.connect(self.closed)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        p.setBrush(QColor(12, 12, 16, 245))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
+
+
+class WordCard(Card):
+    """Thẻ nhỏ cạnh từ vừa bấm: từ, cách đọc và nghĩa của nó trong câu."""
+
+    WIDTH = 300
+
+    def __init__(self, word: Word, avoid: QRect, screen: QRect):
+        super().__init__()
+        self._avoid, self._screen = avoid, screen
+        self.word, self.reading, self.meaning = QLabel(word.text), QLabel(word.reading), QLabel("Đang tra…")
+        self.usual = QLabel()  # nghĩa thường gặp, khi khác nghĩa trong câu
+        for label, style in ((self.word, "color: #ffe08a; font-size: 22px; font-weight: 600;"),
+                             (self.reading, "color: #aaaaaa; font-size: 14px;"),
+                             (self.meaning, "color: #f1f1f1; font-size: 16px;"),
+                             (self.usual, "color: #aaaaaa; font-size: 13px;")):
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            label.setStyleSheet(style)
+        self.reading.setVisible(bool(word.reading))
+        self.usual.hide()
+        top = QHBoxLayout()
+        top.addWidget(self.word, 1)
+        top.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(16, 10, 10, 14)
+        column.setSpacing(4)
+        column.addLayout(top)
+        column.addWidget(self.reading)
+        column.addWidget(self.meaning)
+        column.addWidget(self.usual)
+        self._relayout()
+
+    def show_meaning(self, meanings: list[str]):
+        self.meaning.setText(meanings[0])
+        self.usual.setText("Khi đứng riêng: " + " / ".join(meanings[1:]))
+        self.usual.setVisible(len(meanings) > 1)
+        self._relayout()
+
+    def _relayout(self):
+        self.layout().activate()
+        self.setFixedSize(self.WIDTH, self.layout().heightForWidth(self.WIDTH))
+        if not self._moved:
+            self.move(place_beside(self._avoid, self.size(), self._screen))
 
 
 class RegionSelector(_Floating):
@@ -165,6 +231,8 @@ class SubtitleOverlay(Draggable):
     closed = Signal()
     pause_toggled = Signal()
     options_clicked = Signal()
+    history_clicked = Signal()
+    word_clicked = Signal(str, object, QPoint)  # lời gốc, từ được bấm, chỗ bấm trên màn hình
     SAMPLE = "Phụ đề sẽ trông như thế này"
 
     def __init__(self, region: QRect, settings):
@@ -184,6 +252,10 @@ class SubtitleOverlay(Draggable):
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.note.hide()
         self.options_button, self.pause_button, self.close_button = QToolButton(), QToolButton(), QToolButton()
+        self.history_button = QToolButton()
+        self.history_button.setText("☰")
+        self.history_button.setToolTip("Các câu đã qua")
+        self.history_button.clicked.connect(self.history_clicked)
         self.options_button.setText("⚙\ufe0e")  # \ufe0e: vẽ như chữ, không thành hình màu
         self.options_button.setStyleSheet("font-size: 18px;")  # bánh răng của macOS nhỏ hơn hai dấu kia
         self.options_button.setToolTip("Tùy chọn phụ đề")
@@ -202,7 +274,7 @@ class SubtitleOverlay(Draggable):
         row.setContentsMargins(14, 10, 8, 10)
         row.setSpacing(4)
         row.addLayout(texts, 1)
-        for button in (self.options_button, self.pause_button, self.close_button):
+        for button in (self.history_button, self.options_button, self.pause_button, self.close_button):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setFixedSize(24, 22)
             row.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
@@ -322,13 +394,21 @@ class SpeechOverlay(SubtitleOverlay):
     """Lời gốc và bản dịch của giọng nói, nằm gần đáy màn hình, dài ra thì cao lên."""
 
     BOTTOM = 0.07  # khoảng cách tới đáy, tính theo chiều cao màn hình
+    HOLD = 2500  # chuột vừa di trên dòng lời gốc: giữ yên câu chừng này ms để kịp bấm
     SAMPLE_SOURCE = "字幕はこのように表示されます"
 
     def __init__(self, screen: QRect, settings):
         self._number = 0       # câu đang hiện lời gốc
-        self.source = CaptionLabel()
+        self._waiting = []     # những thay đổi đến trong lúc giữ yên câu
+        self.source = WordLabel()
         self.source.hide()
         super().__init__(screen, settings)
+        self._hold_timer = QTimer(self)
+        self._hold_timer.setSingleShot(True)
+        self._hold_timer.timeout.connect(self._release)
+        self.source.pointed.connect(lambda: self._hold_timer.start(self.HOLD))
+        self.source.left.connect(self._release)
+        self.source.picked.connect(self.word_clicked)
         self.texts.insertWidget(0, self.source)
         self.label.setText("Đang mở model nghe…")
         self._relayout()
@@ -357,6 +437,7 @@ class SpeechOverlay(SubtitleOverlay):
 
     def be_sample(self):
         """Khung mẫu để xem kiểu chữ khi chưa dịch gì: chỉ có câu mẫu và nút đóng."""
+        self.history_button.hide()
         self.options_button.hide()
         self.pause_button.hide()
         self.close_button.setToolTip("Đóng")
@@ -367,8 +448,20 @@ class SpeechOverlay(SubtitleOverlay):
             self.label.setText("Đang nghe…")
             self._relayout()
 
+    def _held(self, show, *args) -> bool:
+        """Đang giữ yên câu thì để dành thay đổi này."""
+        if self._hold_timer.isActive():
+            self._waiting.append((show, args))
+        return self._hold_timer.isActive()
+
+    def _release(self):
+        self._hold_timer.stop()
+        waiting, self._waiting = self._waiting, []
+        for show, args in waiting:
+            show(*args)
+
     def show_source(self, number: int, text: str, final: bool):
-        if number < self._number:
+        if self._held(self.show_source, number, text, final) or number < self._number:
             return
         if number > self._number and text:
             self.label.set_faded(True)  # bản dịch đang hiện là của câu trước
@@ -383,7 +476,7 @@ class SpeechOverlay(SubtitleOverlay):
             self._leave_soon(text)
 
     def show_speech(self, number: int, text: str, final: bool):
-        if number < self._number and not final:
+        if self._held(self.show_speech, number, text, final) or number < self._number and not final:
             return
         if number > self._number:  # câu này không có dòng lời gốc: đừng để lại lời của câu trước
             self._number = number
@@ -398,6 +491,9 @@ class SpeechOverlay(SubtitleOverlay):
         self._hide_timer.start(self.reading_time(text) + 2000)
 
     def _clear(self):
+        if self._hold_timer.isActive():
+            self._hide_timer.start(self.HOLD)  # đang giữ yên câu: để lát nữa
+            return
         self.source.hide()
         super()._clear()
 
