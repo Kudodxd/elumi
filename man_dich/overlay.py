@@ -3,6 +3,7 @@ from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QRectF, Qt, QTimer, Sig
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
+from .caption import CaptionLabel, caption_font, with_opacity
 from .macos import activate_app, float_everywhere
 
 FLOATING = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -38,6 +39,28 @@ class _Floating(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         float_everywhere(self, self.click_through)
+
+
+class Draggable(_Floating):
+    """Cửa sổ nổi kéo đi được."""
+
+    def __init__(self):
+        super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self._moved = False
+        self._drag = None
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._drag = e.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, e):
+        if self._drag is not None:
+            self._moved = True
+            self.move(e.globalPosition().toPoint() - self._drag)
+
+    def mouseReleaseEvent(self, _):
+        self._drag = None
 
 
 class RegionSelector(_Floating):
@@ -136,59 +159,85 @@ class RegionFrame(_Floating):
         p.drawRect(self.rect().adjusted(1, 1, -1, -1))
 
 
-class SubtitleOverlay(_Floating):
+class SubtitleOverlay(Draggable):
     """Khung hiện bản dịch cạnh vùng phụ đề. Kéo để dời chỗ."""
 
     closed = Signal()
     pause_toggled = Signal()
+    options_clicked = Signal()
+    SAMPLE = "Phụ đề sẽ trông như thế này"
 
-    def __init__(self, region: QRect, font_size: int):
+    def __init__(self, region: QRect, settings):
         super().__init__()
-        self.region = region
-        self._moved = False
-        self._drag = None
+        self.region, self.settings = region, settings
+        self._sampling = False  # đang mở bảng tùy chọn: khung trống thì hiện câu mẫu
         self._source_gone = False
         self._shown_for = QElapsedTimer()
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self._clear)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
-        self.label = QLabel("Đang chờ phụ đề…")
-        self.label.setWordWrap(True)
-        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.label.setTextFormat(Qt.TextFormat.PlainText)
+        self.label = CaptionLabel("Đang chờ phụ đề…")
         self.note = QLabel()
         self.note.setWordWrap(True)
         self.note.setTextFormat(Qt.TextFormat.PlainText)
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.note.hide()
-        self.pause_button = QToolButton()
-        self.pause_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.options_button, self.pause_button, self.close_button = QToolButton(), QToolButton(), QToolButton()
+        self.options_button.setText("⚙\ufe0e")  # \ufe0e: vẽ như chữ, không thành hình màu
+        self.options_button.setStyleSheet("font-size: 18px;")  # bánh răng của macOS nhỏ hơn hai dấu kia
+        self.options_button.setToolTip("Tùy chọn phụ đề")
+        self.options_button.clicked.connect(self.options_clicked)
         self.pause_button.clicked.connect(self.pause_toggled)
         self.set_paused(False)
-        close = QToolButton()
-        close.setText("✕")
-        close.setToolTip("Dừng dịch")
-        close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.clicked.connect(self.closed)
+        self.close_button.setText("✕")
+        self.close_button.setToolTip("Dừng dịch")
+        self.close_button.clicked.connect(self.closed)
 
         self.texts = texts = QVBoxLayout()
         texts.setSpacing(4)
         texts.addWidget(self.label)
         texts.addWidget(self.note)
         row = QHBoxLayout(self)
-        row.setContentsMargins(18, 10, 8, 10)
+        row.setContentsMargins(14, 10, 8, 10)
+        row.setSpacing(4)
         row.addLayout(texts, 1)
-        row.addWidget(self.pause_button, 0, Qt.AlignmentFlag.AlignTop)
-        row.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
+        for button in (self.options_button, self.pause_button, self.close_button):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFixedSize(24, 22)
+            row.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
+        # Nút và dòng nhắc có nền tối riêng để vẫn thấy khi khung trong suốt hoặc sáng màu.
         self.setStyleSheet(
-            f"QLabel {{ color: white; font-size: {font_size}px; font-weight: 600; }}"
-            "QToolButton { color: #c8c8d0; border: none; font-size: 14px; padding: 2px 6px; }"
-            "QToolButton:hover { color: white; }"
-        )
-        self.note.setStyleSheet("color: #ffd54a; font-size: 13px; font-weight: 400;")
+            "QToolButton { color: #d6d6de; background: rgba(8, 8, 8, 0.6); border: none; border-radius: 5px;"
+            " font-size: 13px; padding: 0; }"
+            "QToolButton:hover { color: white; }")
+        self.note.setStyleSheet("color: #ffd54a; background: rgba(8, 8, 8, 0.6); border-radius: 5px;"
+                                " font-size: 13px; padding: 1px 6px;")
+        self.apply_look()
+
+    def apply_look(self):
+        """Vẽ lại theo phông, cỡ, màu, độ mờ và cạnh ký tự trong cài đặt."""
+        s = self.settings
+        self.label.set_look(caption_font(s), with_opacity(s.text_color, s.text_opacity),
+                            with_opacity(s.back_color, s.back_opacity), s.edge)
+        self.update()
         self._relayout()
+
+    def show_sample(self, on: bool):
+        """Trong lúc chỉnh kiểu chữ, khung luôn có chữ để thấy ngay thay đổi."""
+        self._sampling = on
+        if on and not self.label.text():
+            self._fill_sample()
+        elif not on and self.label.text() == self.SAMPLE:
+            self._clear()
+
+    def _fill_sample(self):
+        self.label.setText(self.SAMPLE)
+        self._relayout()
+
+    def keep_clear(self) -> QRect:
+        """Phần màn hình mà bảng tùy chọn không nên che."""
+        return self.geometry().united(self.region)
 
     @staticmethod
     def reading_time(text: str) -> int:
@@ -236,6 +285,8 @@ class SubtitleOverlay(_Floating):
     def _clear(self):
         self.label.setText("")
         self.note.hide()
+        if self._sampling:
+            self._fill_sample()
         self._relayout()
 
     def show_note(self, message: str):
@@ -261,40 +312,55 @@ class SubtitleOverlay(_Floating):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(16, 16, 20, 225))
+        color = with_opacity(self.settings.window_color, self.settings.window_opacity)
+        color.setAlpha(max(1, color.alpha()))  # gần trong suốt nhưng vẫn nhận chuột
+        p.setBrush(color)
         p.drawRoundedRect(self.rect(), 12, 12)
-
-    def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton:
-            self._drag = e.globalPosition().toPoint() - self.pos()
-
-    def mouseMoveEvent(self, e):
-        if self._drag is not None:
-            self._moved = True
-            self.move(e.globalPosition().toPoint() - self._drag)
-
-    def mouseReleaseEvent(self, _):
-        self._drag = None
 
 
 class SpeechOverlay(SubtitleOverlay):
     """Lời gốc và bản dịch của giọng nói, nằm gần đáy màn hình, dài ra thì cao lên."""
 
     BOTTOM = 0.07  # khoảng cách tới đáy, tính theo chiều cao màn hình
-    CURRENT, OLD = "color: white;", "color: #9a9aa6;"
+    SAMPLE_SOURCE = "字幕はこのように表示されます"
 
-    def __init__(self, screen: QRect, font_size: int):
-        super().__init__(screen, font_size)
+    def __init__(self, screen: QRect, settings):
         self._number = 0       # câu đang hiện lời gốc
-        self.source = QLabel()
-        self.source.setWordWrap(True)
-        self.source.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.source.setTextFormat(Qt.TextFormat.PlainText)
-        self.source.setStyleSheet(f"color: #ffe08a; font-size: {max(13, round(font_size * 0.7))}px; font-weight: 400;")
+        self.source = CaptionLabel()
         self.source.hide()
+        super().__init__(screen, settings)
         self.texts.insertWidget(0, self.source)
         self.label.setText("Đang mở model nghe…")
         self._relayout()
+
+    def apply_look(self):
+        s = self.settings
+        self.source.set_look(caption_font(s, 0.7, QFont.Weight.Normal), with_opacity(s.source_color, s.text_opacity),
+                             with_opacity(s.back_color, s.back_opacity), s.edge)
+        super().apply_look()
+
+    def show_sample(self, on: bool):
+        if not on and self.source.text() == self.SAMPLE_SOURCE:
+            self.source.hide()
+            self._relayout()
+        super().show_sample(on)
+
+    def _fill_sample(self):
+        if self.settings.speech_show == "both":
+            self.source.setText(self.SAMPLE_SOURCE)
+            self.source.show()
+        self.label.set_faded(False)
+        super()._fill_sample()
+
+    def keep_clear(self) -> QRect:
+        return self.geometry()
+
+    def be_sample(self):
+        """Khung mẫu để xem kiểu chữ khi chưa dịch gì: chỉ có câu mẫu và nút đóng."""
+        self.options_button.hide()
+        self.pause_button.hide()
+        self.close_button.setToolTip("Đóng")
+        self.label.setText("")
 
     def show_listening(self):
         if not self._number:
@@ -305,7 +371,7 @@ class SpeechOverlay(SubtitleOverlay):
         if number < self._number:
             return
         if number > self._number and text:
-            self.label.setStyleSheet(self.OLD)  # bản dịch đang hiện là của câu trước
+            self.label.set_faded(True)  # bản dịch đang hiện là của câu trước
         if text:
             self._number = number
             self._hide_timer.stop()
@@ -322,7 +388,7 @@ class SpeechOverlay(SubtitleOverlay):
         if number > self._number:  # câu này không có dòng lời gốc: đừng để lại lời của câu trước
             self._number = number
             self.source.hide()
-        self.label.setStyleSheet(self.CURRENT if number == self._number else self.OLD)
+        self.label.set_faded(number != self._number)
         self.show_translation(text)
         if final and number == self._number:
             self._leave_soon(text)
