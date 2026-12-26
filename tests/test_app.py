@@ -10,11 +10,14 @@ from man_dich import capture, config
 from man_dich.app import LIVE, REGION, Controller, tray_icon
 from man_dich.capture import CaptureError, PermissionMissing
 from man_dich.config import Settings
-from man_dich.overlay import (RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay, fit_font,
+from man_dich.history import HistoryPanel
+from man_dich.options import OptionsPanel
+from man_dich.overlay import (RegionFrame, RegionSelector, SpeechOverlay, SubtitleOverlay, WordCard, fit_font,
                               place_beside)
 from man_dich.session import LiveSession, PlacedText, Rect, translate_region
 from man_dich.ocr import SCREEN_SIDE, OcrEngine
 from man_dich.translators import RateLimited, TranslateError, make_translator
+from man_dich.words import Word
 
 
 class FakeCapturer:
@@ -551,6 +554,15 @@ def test_pulling_the_caption_box_resizes_it(qapp, build, kind):
     again = build(s)
     assert again.width() == o.MIN_WIDTH  # lần dịch sau dùng lại kích cỡ đã kéo
     again.close()
+
+
+def test_floating_windows_leave_the_keyboard_to_the_video(qapp):
+    """Phím cách phải dừng được video sau khi kéo khung. Riêng bảng câu đã qua cần bàn phím để ⌘C."""
+    settings, box = Settings(), QRect(100, 400, 300, 60)
+    windows = [RegionFrame(box), SubtitleOverlay(box, settings), SpeechOverlay(box, settings), OptionsPanel(settings),
+               WordCard(Word("a", 0, 1), box, box), HistoryPanel([], 300)]
+    takes = [not w.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus for w in windows]
+    assert takes == [False] * 5 + [True]
 
 
 def test_caption_box_still_moves_when_dragged_inside(qapp):
