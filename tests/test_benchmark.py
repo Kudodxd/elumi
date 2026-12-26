@@ -5,6 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "benchmark"))
 from common import chrf, edits, parse_srt, percentile, strict, window  # noqa: E402
+from score import half_lines  # noqa: E402
 
 
 def test_srt():
@@ -42,3 +43,13 @@ def test_speech_errors_are_counted_per_line_and_ignore_talk_outside_the_truth():
     assert zh["lines"][2]["heard"] == "再见"
     en = score(["It’s OK, go.", "Bye"], ["Its okay, go! Bye now"], "en")
     assert (en["errors"], en["total"]) == (1, 4)
+
+
+def test_half_lines_are_counted_with_and_without_a_shown_translation():
+    cues = [[0, 4, "We never found out\nwho had sent the letter."], [5, 8, "Good night."]]
+    events = [[100.2, "commit", "We never found out who had sent the letter."],
+              [101.0, "commit", "who had sent the letter."], [101.3, "translated", "who had sent the letter.", "…"],
+              [102.0, "commit", "We never found out"], [105.2, "commit", "Good night."]]
+    run = {"cues": cues, "shown": [[0, 100.0, 0], [-1, 104.0, 4], [1, 105.0, 5]], "events": events}
+    whole = "We never found out who had sent the letter."
+    assert half_lines(run) == [["who had sent the letter.", whole, True], ["We never found out", whole, False]]

@@ -22,6 +22,7 @@ Phát các đoạn video có phụ đề tiếng nước ngoài, cho Màn Dịch
 - **CER:** số ký tự phải sửa chia cho số ký tự của câu gốc, tính trên lần đọc cuối của mỗi câu bắt được. Có tính dấu câu, chữ hoa và dấu cách giữa các từ Latin; không tính khác biệt về độ rộng ký tự, kiểu dấu nháy và dấu cách cạnh chữ Hán, kana.
 - **Đúng hoàn toàn:** câu có CER bằng 0.
 - **Độ trễ:** từ lúc phụ đề được vẽ lên màn hình tới lúc app nhận câu, và tới lúc bản dịch đầu tiên của câu đó hiện ra. Báo trung vị và mốc 95%.
+- **Nửa câu** (thêm ngày 26/12/2026, sau khi gặp lỗi này): lúc một câu đang hiện, app nhận một câu chỉ gồm nhiều nhất 80% số ký tự của nó. Đếm bằng máy rồi xem lại từng trường hợp, vì câu kế tiếp hay chữ trong cảnh cũng có thể trùng một phần.
 - **chrF:** chrF2 theo ký tự, chỉ tính ở đoạn có phụ đề tiếng Việt trông như do người dịch (`reference` trong `clips.json`).
 - **Chấm dịch:** mẫu ngẫu nhiên ít nhất 60 câu gốc, giấu tên bộ dịch và xáo thứ tự, xếp vào đúng / lỗi nhỏ / sai nghĩa. Người chấm là một model AI, không phải người. Mẫu được lưu để người đọc kiểm lại.
 
@@ -34,13 +35,15 @@ Phát các đoạn video có phụ đề tiếng nước ngoài, cho Màn Dịch
 
 ## Chạy
 
-Thoát Màn Dịch trước, và đừng để cửa sổ khác đè lên cửa sổ video trong lúc chạy.
+Đừng để cửa sổ khác đè lên cửa sổ video trong lúc chạy: đoạn bị che sẽ bị bỏ và chạy lại. Màn Dịch đang mở để dùng thì cứ để đó.
 
 ```bash
 .venv/bin/python benchmark/fetch.py
 .venv/bin/python benchmark/run.py TEN_LUOT
 .venv/bin/python benchmark/score.py TEN_LUOT
 ```
+
+Muốn so với bản cũ, thêm `--code COMMIT`: app chạy theo mã của commit đó mà không đổi thư mục `man_dich`.
 
 Đo phần nghe giọng nói bằng video có phụ đề cùng ngôn ngữ với lời nói. Tiếng không ghi ra file; loa tắt trong lúc đo rồi trả lại:
 

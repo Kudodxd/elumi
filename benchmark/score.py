@@ -5,6 +5,7 @@
 import json
 import sys
 from collections import defaultdict
+from difflib import SequenceMatcher
 
 from common import DATA, RUNS, edits, normalize, one_line, percentile, similarity, strict
 
@@ -34,6 +35,23 @@ def alike(a: str, b: str) -> float:
     return similarity(normalize(a), normalize(b))
 
 
+def half_lines(run) -> list[list]:
+    """Lần app nhận một câu chỉ là một phần của câu đang hiện: [câu nhận, câu gốc, đã hiện bản dịch thiếu]."""
+    found = []
+    for t, kind, *rest in run["events"]:
+        got = normalize(rest[0]) if kind == "commit" else ""
+        for ln in truth_lines(run) if len(got) >= 3 else ():
+            whole = normalize(ln["text"])
+            if not ln["at"] - 0.05 <= t <= ln["until"] + 0.3 or len(got) > 0.8 * len(whole):
+                continue
+            same = SequenceMatcher(None, got, whole, autojunk=False).get_matching_blocks()
+            if sum(m.size for m in same if m.size > 1) >= 0.85 * len(got):
+                shown = any(e[1] == "translated" and e[2] == rest[0] and e[0] >= t for e in run["events"])
+                found.append([rest[0], ln["text"], shown])
+                break
+    return found
+
+
 def score_clip(run) -> dict:
     lines = truth_lines(run)
     extra = []
@@ -56,7 +74,7 @@ def score_clip(run) -> dict:
             a, b = strict(ln["text"]), strict(ln["reads"][-1]["text"])
             ln["errors"], ln["length"] = edits(a, b), len(a)
     ocr = [rest[1] for _, kind, *rest in run["events"] if kind == "ocr"]
-    return {"lines": lines, "extra": extra, "ocr": len(ocr), "ocr_ms": sum(ocr), "wall": run["wall"], "cpu": run["cpu"],
+    return {"lines": lines, "extra": extra, "half": half_lines(run), "ocr": len(ocr), "ocr_ms": sum(ocr), "wall": run["wall"], "cpu": run["cpu"],
             "blocked": sum(e[1] == "blocked" for e in run["events"])}
 
 
@@ -69,6 +87,7 @@ def summary(clips: list[dict]) -> dict:
     return {
         "câu": len(lines), "bắt": len(caught), "sót": len(lines) - len(caught),
         "trùng": sum(len(ln["reads"]) - 1 for ln in caught), "thừa": sum(len(c["extra"]) for c in clips),
+        "nửa": sum(len(c["half"]) for c in clips),
         "CER": sum(ln["errors"] for ln in caught) / max(1, sum(ln["length"] for ln in caught)),
         "đúng hết": sum(ln["errors"] == 0 for ln in caught),
         "nhận p50": percentile(delay, 0.5), "nhận p95": percentile(delay, 0.95),
@@ -80,13 +99,13 @@ def summary(clips: list[dict]) -> dict:
 
 def row(name, s) -> str:
     share = lambda n, d: f"{n}/{d} ({n / d:.0%})" if d else "-"  # noqa: E731
-    return (f"| {name} | {share(s['bắt'], s['câu'])} | {s['trùng']} | {s['thừa']} | {s['CER']:.1%} | "
+    return (f"| {name} | {share(s['bắt'], s['câu'])} | {s['trùng']} | {s['thừa']} | {s['nửa']} | {s['CER']:.1%} | "
             f"{share(s['đúng hết'], s['bắt'])} | {s['nhận p50']:.2f} / {s['nhận p95']:.2f} | "
             f"{s['hiện p50']:.2f} / {s['hiện p95']:.2f} | {s['hiện']} | {s['OCR/phút']:.0f} | {s['CPU']:.0%} |")
 
 
-HEAD = ("| | Bắt được | Trùng | Thừa | CER | Đọc đúng hết | Nhận câu (giây, p50 / p95) | "
-        "Hiện bản dịch (giây, p50 / p95) | Số câu có bản dịch | OCR mỗi phút | CPU |\n" + "|---" * 11 + "|")
+HEAD = ("| | Bắt được | Trùng | Thừa | Nửa câu | CER | Đọc đúng hết | Nhận câu (giây, p50 / p95) | "
+        "Hiện bản dịch (giây, p50 / p95) | Số câu có bản dịch | OCR mỗi phút | CPU |\n" + "|---" * 12 + "|")
 
 
 def load(name: str) -> dict:
@@ -108,7 +127,7 @@ def main():
         for lang, items in groups.items():
             print(row(f"**{lang}**", summary(items)))
         print(row("**Tổng**", summary(list(clips.values()))))
-        details = {c: {"sót": [ln["text"] for ln in s["lines"] if not ln["reads"]], "thừa": s["extra"],
+        details = {c: {"sót": [ln["text"] for ln in s["lines"] if not ln["reads"]], "thừa": s["extra"], "nửa": s["half"],
                        "trùng": [[ln["text"], *(r["text"] for r in ln["reads"])] for ln in s["lines"] if len(ln["reads"]) > 1],
                        "đọc sai": [[ln["text"], ln["reads"][-1]["text"]] for ln in s["lines"] if ln.get("errors")]}
                    for c, s in clips.items()}
