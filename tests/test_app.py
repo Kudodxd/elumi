@@ -433,6 +433,7 @@ def test_pulling_the_frame_resizes_the_region(qapp, start, by, expected):
     pull(f, QPoint(*start), QPoint(*by))
     assert got == [(QRect(*expected), False), (QRect(*expected), True)]
     assert f.region == QRect(*expected) and f.geometry().contains(f.region)
+    assert f.minimumSize() == f.maximumSize() == f.size()  # để macOS không tự kéo mép khung
     f.close()
 
 
@@ -534,6 +535,7 @@ def test_pulling_the_caption_box_resizes_it(qapp, build, kind):
     assert o.geometry() == box.adjusted(0, 0, 60, 0) and saved == [(box.width() + 60, 0)]
     pull(o, QPoint(box.left() + 2, box.top() + 2), QPoint(-40, -50))   # góc trái trên: góc đối diện đứng yên
     assert o.geometry() == box.adjusted(-40, -50, 60, 0)
+    assert o.minimumSize() == o.maximumSize() == o.size()  # để macOS không tự kéo mép khung
     assert saved[1:] == [(box.width() + 100, box.height() + 50)]
     middle = o.label.mapTo(o, o.label.rect().center()).y()
     assert abs(middle - o.height() / 2) < 3  # khung cao hơn chữ thì chữ nằm giữa
