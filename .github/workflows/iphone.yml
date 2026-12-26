@@ -17,14 +17,9 @@ jobs:
           sw_vers; xcodebuild -version; xcodebuild -showsdks; which xcodegen || true
           xcrun simctl list runtimes; xcrun simctl list devices available | head -40
           S=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks
-          V=$(xcrun --sdk iphonesimulator --show-sdk-path)/System/Library/Frameworks
-          ls -d "$V"/ScreenCaptureKit.framework || true
-          mkdir out
-          cp -R "$S/ScreenCaptureKit.framework" out/
-          for f in Speech Translation AVKit _Translation_SwiftUI; do
-            mkdir -p out/$f
-            find "$S/$f.framework" \( -name '*.h' -o -name 'arm64-apple-ios.swiftinterface' \) -exec cp {} out/$f/ \; || true
-          done
-          du -sh out
-      - uses: actions/upload-artifact@v4
-        with: {name: sdk, path: out, retention-days: 1}
+          ls -d "$(xcrun --sdk iphonesimulator --show-sdk-path)"/System/Library/Frameworks/ScreenCaptureKit.framework || true
+          show() { echo "=== $1"; cat "$1"; }
+          for f in SCStream SCContentSharingPicker SCError; do show "$S/ScreenCaptureKit.framework/Headers/$f.h"; done
+          show "$S/AVKit.framework/Headers/AVPictureInPictureController.h"
+          find "$S" -path '*ScreenCaptureKit*' -name '*.swiftinterface'
+          for f in Speech Translation; do show "$(find "$S/$f.framework" -name 'arm64-apple-ios.swiftinterface' | head -1)"; done
