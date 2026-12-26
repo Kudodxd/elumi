@@ -1,6 +1,7 @@
 # Elumi
 
-Đọc chữ trên màn hình Mac và dịch sang tiếng Việt (hoặc ngôn ngữ khác).
+Đọc chữ trên màn hình Mac hoặc Windows và dịch sang tiếng Việt (hoặc ngôn ngữ khác).
+Trang này viết cho bản Mac; bản Windows xem `launcher/windows/files/Huong dan.txt`.
 
 ## Mở app
 
@@ -116,4 +117,9 @@ kế tiếp dùng ngay bộ mới.
 - Chạy kiểm thử: `.venv/bin/python -m pytest`. Gọi Google thật: thêm `-m network`.
   Nghe thật bằng Qwen3-ASR và Whisper với giọng đọc của macOS: thêm `-m speech_model`.
 - Sửa logo: sửa `man_dich/logo.svg` rồi chạy `.venv/bin/python launcher/make_icons.py`.
+- Ra bản mới: sửa số trong `launcher/Info.plist` và lời giới thiệu trong `launcher/RELEASE.md`,
+  rồi `git tag v1.0 && git push origin v1.0`. GitHub đóng gói, thử và đăng bản Mac lẫn bản
+  Windows lên mục Releases (`.github/workflows`). Hai bản này có sẵn Python; `build_app.sh`
+  chỉ tạo app mở từ thư mục mã nguồn.
+- Phần riêng của Windows nằm trong `man_dich/windows` và `launcher/windows`.
 - Dời thư mục hoặc chạy lại `build_app.sh` thì macOS sẽ hỏi lại quyền.

@@ -2,9 +2,8 @@ import os
 import sys
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-if sys.platform == "win32":
-    os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")  # "offscreen" không tự tìm ra phông của Windows
+# Trên Windows dùng màn hình thật, vì "offscreen" ở đó vẽ chữ khác với app
+os.environ.setdefault("QT_QPA_PLATFORM", "windows" if sys.platform == "win32" else "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np

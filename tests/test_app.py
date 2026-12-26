@@ -431,7 +431,8 @@ def pull(frame, start, by, release=True):
     ((97, 397), (9000, 9000), (388, 448, 12, 12)),
 ])
 def test_pulling_the_frame_resizes_the_region(qapp, start, by, expected):
-    assert qapp.primaryScreen().geometry() == QRect(0, 0, 800, 800)
+    if qapp.primaryScreen().geometry() != QRect(0, 0, 800, 800):
+        pytest.skip("chỉ đúng với màn hình giả của Qt")
     f = RegionFrame(QRect(100, 400, 300, 60))
     got = []
     f.resized.connect(lambda rect, done: got.append((rect, done)))

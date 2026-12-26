@@ -67,7 +67,6 @@ jobs:
           & "$env:MANDICH_APP\python\python.exe" launcher/get_models.py
       - name: Thử với màn hình, loa và model thật
         if: "!cancelled()"
-        env: {QT_QPA_PLATFORM: windows}
         run: '& "$env:MANDICH_APP\python\python.exe" -m pytest -v -rs -s tests/test_windows.py'
       - if: "!cancelled()"
         uses: actions/upload-artifact@v4
