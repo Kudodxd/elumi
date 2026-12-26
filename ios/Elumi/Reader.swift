@@ -1,13 +1,16 @@
 import Core
 import CoreGraphics
+import Engine
 import Foundation
+import UIKit
 
 /// Đọc phụ đề có sẵn trên màn hình. Nhịp đọc theo LiveSession của bản Mac.
 final class Reader {
     private let lock = NSLock()
-    private var newest: Frame?
+    private var newest: Frame?  // lấy ra là trả ngay, vì hệ thống chỉ có vài khung để dùng xoay vòng
     private var area: CGRect
     private var frames = 0
+    private var pictures: (outside: Bitmap?, any: Bitmap?)
     private var task: Task<Void, Never>?
 
     init(area: CGRect) { self.area = area }
@@ -15,8 +18,8 @@ final class Reader {
     func take(_ frame: Frame) { lock.withLock { (newest, frames) = (frame, frames + 1) } }
     func use(_ area: CGRect) { lock.withLock { self.area = area } }
 
-    /// Khung hình gần nhất, để chọn vùng phụ đề.
-    var latest: Frame? { lock.withLock { newest } }
+    /// Ảnh thu nhỏ để chọn vùng phụ đề: outside là màn hình lúc Elumi không hiện, nếu có.
+    func picture(outside: Bool) -> Bitmap? { lock.withLock { outside ? pictures.outside ?? pictures.any : pictures.any } }
 
     /// onText: câu mới, hoặc rỗng khi phụ đề biến mất. onNote: số đo cho nhật ký.
     func start(onText: @escaping (String) -> Void, onNote: @escaping (String) -> Void) {
@@ -34,18 +37,23 @@ final class Reader {
     private func run(_ ocr: Ocr, _ onText: (String) -> Void, _ onNote: (String) -> Void) async throws {
         let clock = ContinuousClock()
         var tracker = SubtitleTracker(), style = SubtitleStyle()
-        var area = CGRect.null, seen: [Int] = [], text = "", sure = false, last: CVPixelBuffer?
-        var quiet = clock.now, reported = clock.now, reads = 0, spent = 0.0, described = ""
+        var area = CGRect.null, seen: [Int] = [], text = "", sure = false, any = false
+        var pictured = clock.now - .seconds(60), quiet = clock.now, reported = clock.now, reads = 0, spent = 0.0, described = ""
         while true {
             try Task.checkCancellation()
             let started = clock.now
-            let (frame, wanted) = lock.withLock { (newest, self.area) }
-            if wanted != area { (area, tracker, style, seen, text, last) = (wanted, .init(), .init(), [], "", nil) }
-            if let frame, frame.buffer !== last {
-                last = frame.buffer
+            let (frame, wanted) = lock.withLock { defer { newest = nil }; return (newest, self.area) }
+            if wanted != area { (area, tracker, style, seen, text, any) = (wanted, .init(), .init(), [], "", false) }
+            if let frame {
+                any = true
                 let what = "\(frame.width)x\(frame.height) \(frame.format) xoay \(frame.turned.rawValue)"
                 if what != described { onNote("khung hình \(what)") }
                 described = what
+                if started - pictured > .seconds(2), let small = frame.bitmap(CGRect(x: 0, y: 0, width: 1, height: 1), step: 3) {
+                    pictured = started
+                    let away = await MainActor.run { UIApplication.shared.applicationState == .background }
+                    lock.withLock { pictures = (away ? small : pictures.outside, small) }
+                }
                 if let image = frame.bitmap(area) {
                     let now = image.signature
                     if seen.isEmpty || zip(seen, now).contains(where: { abs($0 - $1) > 10 }) {
@@ -57,7 +65,7 @@ final class Reader {
                     }
                 }
             }
-            let new = last == nil ? nil : tracker.feed(text, sure: sure)
+            let new = any ? tracker.feed(text, sure: sure) : nil
             if let new {
                 if !new.isEmpty { style.learn() }
                 onText(new)

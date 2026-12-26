@@ -30,7 +30,12 @@ public final class LocalModel {
         var settings = llama_model_default_params()
         settings.n_gpu_layers = gpu ? -1 : 0
         settings.load_mode = LLAMA_LOAD_MODE_MMAP
-        guard let model = llama_model_load_from_file(path, settings) else { throw ModelError(description: "Không mở được model dịch.") }
+        var none: [ggml_backend_dev_t?] = [nil]  // danh sách thiết bị rỗng: không đụng tới card đồ hoạ
+        let opened = none.withUnsafeMutableBufferPointer { list in
+            if !gpu { settings.devices = list.baseAddress }
+            return llama_model_load_from_file(path, settings)
+        }
+        guard let model = opened else { throw ModelError(description: "Không mở được model dịch.") }
         var options = llama_context_default_params()
         (options.n_ctx, options.n_batch, options.n_ubatch) = (UInt32(size), UInt32(size), 256)
         (options.n_threads, options.n_threads_batch) = (Int32(threads), Int32(threads))

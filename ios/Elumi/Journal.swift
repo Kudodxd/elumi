@@ -17,7 +17,8 @@ final class Journal {
     func add(_ text: String) {
         let place = UIApplication.shared.applicationState == .background ? "nền" : "hiện"
         let time = (ContinuousClock.now - started) / .seconds(1)
-        let line = String(format: "%7.2f\t%@\t%4d MB\t%@", time, place, os_proc_available_memory() / 1_048_576, text)
+        let line = String(format: "%7.2f\t%@\t%4d MB\tnóng %d\t%@", time, place, os_proc_available_memory() / 1_048_576,
+                          ProcessInfo.processInfo.thermalState.rawValue, text)
         lines = (lines + [line]).suffix(200)
         if let handle = try? FileHandle(forWritingTo: file) {
             handle.seekToEndOfFile()

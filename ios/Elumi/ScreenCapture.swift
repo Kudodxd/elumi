@@ -35,6 +35,7 @@ final class ScreenCapture: NSObject, SCContentSharingPickerObserver, SCStreamOut
         let settings = SCStreamConfiguration()
         settings.capturesAudio = sound
         settings.excludesCurrentProcessAudio = true
+        if sound { (settings.width, settings.height) = (240, 160) }  // nghe tiếng thì không cần xem hình
         let new = SCStream(filter: filter, configuration: settings, delegate: self)
         do {
             try new.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
@@ -42,6 +43,7 @@ final class ScreenCapture: NSObject, SCContentSharingPickerObserver, SCStreamOut
         } catch {
             return onChange(false, "Không ghi được màn hình: \(error.localizedDescription)")
         }
+        self.stream?.stopCapture { _ in }
         self.stream = new
         new.startCapture { [onChange] error in
             onChange(error == nil, error.map { "Không ghi được màn hình: \($0.localizedDescription)" } ?? "Đang ghi màn hình")

@@ -54,6 +54,9 @@ public struct Sentences {
 
     public init() {}
 
+    /// Không có câu nào đang mở.
+    public var isEmpty: Bool { last.isEmpty }
+
     /// Đoạn đang nói vừa được chép lại: (câu vừa khép, phần còn lại đang nói dở).
     public mutating func grow(_ draft: String) -> (closed: String, live: String) {
         let text = withoutStops(Array(draft))  // chưa nói hết mà đã có dấu chấm thì chưa tin được

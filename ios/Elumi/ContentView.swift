@@ -1,0 +1,174 @@
+import Engine
+import SwiftUI
+import Translation
+
+struct ContentView: View {
+    @Bindable var model: AppModel
+    @State private var picking = false
+    @State private var showJournal = false
+    @State private var pack: TranslationSession.Configuration?
+    @State private var packs: [String: LanguageAvailability.Status] = [:]
+    @State private var covering = true
+
+    private let sources = [("en", "Anh"), ("ja", "Nhật"), ("zh-Hans", "Trung"), ("ko", "Hàn")]
+
+    var body: some View {
+        VStack(spacing: 16) {
+            captions
+            PipPreview(pip: model.pip)
+                .aspectRatio(Pip.size.width / Pip.size.height, contentMode: .fit)
+                .frame(maxWidth: 420)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.25)))
+            controls
+            Text(model.status).font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Cả cửa sổ dùng màu nền riêng: nằm cạnh video thì phần đọc chữ không đọc lại chữ của Elumi.
+        .background(Color(ownColor).ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .onGeometryChange(for: CGSize.self, of: \.size) { size in
+            let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.width }.first ?? 0
+            covering = size.width > screen * 0.9
+        }
+        .sheet(isPresented: $picking) {
+            AreaPicker(picture: model.picture(covering: covering), area: $model.area)
+        }
+        .sheet(isPresented: $showJournal) { journal }
+        .translationTask(pack) { session in
+            do { try await session.prepareTranslation() } catch { model.journal.add("LỖI tải gói dịch: \(error)") }
+            await checkPacks()
+        }
+        .task {
+            await checkPacks()
+            if ProcessInfo.processInfo.arguments.contains("do-thu") { await SelfTest(model: model).run() }
+        }
+    }
+
+    private var captions: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                ForEach(model.captions) { caption in
+                    VStack(spacing: 4) {
+                        Text(caption.original).font(.system(size: model.fontSize * 0.6)).foregroundStyle(.yellow.opacity(0.85))
+                        Text(caption.translated).font(.system(size: model.fontSize, weight: .semibold)).foregroundStyle(.white)
+                    }
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.bottom)
+        .frame(maxHeight: .infinity)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            Picker("Việc", selection: $model.mode) {
+                Text("Đọc phụ đề").tag(AppModel.Mode.read)
+                Text("Nghe tiếng").tag(AppModel.Mode.listen)
+            }
+            .pickerStyle(.segmented).disabled(model.running)
+            if model.mode == .listen {
+                Picker("Tiếng trong video", selection: $model.language) {
+                    ForEach(Listener.languages, id: \.0) { Text("Tiếng \($0.1)").tag($0.0) }
+                }
+                .pickerStyle(.segmented).disabled(model.running)
+            }
+            Picker("Dịch bằng", selection: $model.engine) {
+                Text("Apple").tag(AppModel.Translator.apple)
+                Text("Hy-MT3 (4 bit)").tag(AppModel.Translator.local)
+            }
+            .pickerStyle(.segmented)
+            if model.engine == .local && !FileManager.default.fileExists(atPath: LocalTranslator.file.path) {
+                Text("Chưa có file \(LocalModel.fileName) trong thư mục của Elumi.").font(.footnote).foregroundStyle(.orange)
+            }
+            if model.engine == .apple { packButtons }
+            HStack {
+                Text("Cỡ chữ")
+                Slider(value: $model.fontSize, in: 18...72)
+            }
+            HStack(spacing: 12) {
+                Button(model.running ? "Dừng" : "Bắt đầu") { model.running ? model.stop() : model.start() }.fontWeight(.bold)
+                if model.mode == .read { Button("Chọn vùng") { picking = true }.disabled(!model.running) }
+                Button("Cửa sổ nổi") { model.pip.toggle() }
+                Button("Số đo") { showJournal = true }
+            }
+            .buttonStyle(.bordered)
+        }
+        .foregroundStyle(.white)
+        .tint(.white)
+        .frame(maxWidth: 560)
+    }
+
+    private var packButtons: some View {
+        HStack {
+            ForEach(sources, id: \.0) { code, name in
+                if packs[code] == .supported {
+                    Button("Tải gói \(name) → Việt") {
+                        pack = .init(source: .init(identifier: code), target: .init(identifier: "vi"), preferredStrategy: .lowLatency)
+                    }
+                    .font(.footnote).buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+
+    private func checkPacks() async {
+        for (code, _) in sources { packs[code] = await AppleTranslator.status(code) }
+    }
+
+    private var journal: some View {
+        NavigationStack {
+            ScrollView {
+                Text(model.journal.lines.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
+            .defaultScrollAnchor(.bottom)
+            .navigationTitle("Số đo")
+            .toolbar {
+                ShareLink(item: model.journal.file)
+                Button("Đo thử") { Task { await SelfTest(model: model).run() } }
+            }
+        }
+    }
+}
+
+/// Kéo trên ảnh màn hình để chọn chỗ có phụ đề.
+struct AreaPicker: View {
+    let picture: CGImage?
+    @Binding var area: CGRect
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let picture {
+                Text("Kéo một khung quanh chỗ hiện phụ đề").font(.headline)
+                Image(decorative: picture, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                    .overlay {
+                        GeometryReader { place in
+                            let size = place.size
+                            Rectangle().stroke(.yellow, lineWidth: 3)
+                                .frame(width: area.width * size.width, height: area.height * size.height)
+                                .offset(x: area.minX * size.width, y: area.minY * size.height)
+                            Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 10).onChanged { drag in
+                                let (a, b) = (drag.startLocation, drag.location)
+                                let new = CGRect(x: min(a.x, b.x) / size.width, y: min(a.y, b.y) / size.height,
+                                                 width: abs(a.x - b.x) / size.width, height: abs(a.y - b.y) / size.height)
+                                    .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                                if new.width > 0.05 && new.height > 0.03 { area = new }
+                            })
+                        }
+                    }
+            } else {
+                Text("Chưa có ảnh màn hình. Mở video lên vài giây rồi quay lại đây.")
+            }
+            HStack {
+                Button("Nửa dưới màn hình") { area = CGRect(x: 0, y: 0.5, width: 1, height: 0.5) }
+                Button("Xong") { dismiss() }.fontWeight(.bold)
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding()
+    }
+}
