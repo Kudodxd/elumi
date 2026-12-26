@@ -27,7 +27,7 @@ class Engine:
 ENGINES = {e.id: e for e in (
     Engine("local", "Hy-MT3 1.8B", "Hy-MT3 1.8B (mặc định, chạy trên máy)", False,
            lambda s: LocalTranslator(parse_names(s.names)), MODEL.load, MODEL.unload, True, True),
-    Engine("local7b", "Hy-MT3 7B", "Hy-MT3 7B (chạy trên máy, dịch kỹ hơn nhưng chậm)", False,
+    Engine("local7b", "Hy-MT3 7B", "Hy-MT3 7B (chậm, hợp chữ đứng yên hơn phụ đề)", False,
            lambda s: LocalTranslator(parse_names(s.names), BIG_MODEL), BIG_MODEL.load, BIG_MODEL.unload, True, True),
     Engine("apple", "Apple Translation", "Apple Translation (chạy trên máy, nhanh nhất)", False,
            lambda s: AppleTranslator(), HELPER.load, HELPER.unload, True),
@@ -45,4 +45,7 @@ _backoffs = {engine_id: Backoff() for engine_id in ENGINES}
 
 def make_translator(settings: Settings):
     engine = ENGINES[settings.engine]
-    return CachedTranslator(PoliteTranslator(engine.build(settings), engine.name, _backoffs[engine.id]))
+    translator = CachedTranslator(PoliteTranslator(engine.build(settings), engine.name, _backoffs[engine.id]))
+    if engine.on_device:
+        translator.parallel = 1  # model chỉ làm được một câu mỗi lúc, gửi thêm chỉ tạo hàng chờ
+    return translator

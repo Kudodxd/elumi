@@ -37,8 +37,9 @@ Chọn trong mục "Dịch bằng" của cửa sổ app.
   https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF (1,35 GB, giấy phép Apache 2.0).
   Bấm "Sửa bảng tên…" để quy định cách dịch tên riêng, mỗi dòng một tên, ví dụ
   `白月 = Bạch Nguyệt`.
-- **Hy-MT3 7B**: cùng loại, dịch đúng hơn nhưng chậm hơn khoảng 5 lần (thường 1,4
-  đến 2 giây mỗi câu trên máy M4) và tốn khoảng 6 GB bộ nhớ. Cần file
+- **Hy-MT3 7B**: cùng loại, dịch đúng hơn nhưng chậm hơn khoảng 5 lần. Khi dịch phụ
+  đề trên máy M4, bản dịch hiện sau khoảng 2 giây, có câu hơn 3 giây, nên hợp để
+  dịch một vùng chữ đứng yên hơn là xem phim. Tốn khoảng 6 GB bộ nhớ. Cần file
   `models/Hy-MT3-7B-Q4_K_M.gguf` tải từ
   https://huggingface.co/tencent/Hy-MT3-7B-GGUF (5,15 GB, giấy phép Apache 2.0).
 - **Apple Translation**: có sẵn trong macOS 26.4 trở lên, chạy trên máy và nhanh

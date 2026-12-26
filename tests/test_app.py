@@ -13,7 +13,7 @@ from man_dich.config import Settings
 from man_dich.overlay import RegionSelector, SubtitleOverlay, fit_font, place_beside
 from man_dich.session import LiveSession, PlacedText, Rect, translate_region
 from man_dich.ocr import SCREEN_SIDE, OcrEngine
-from man_dich.translators import RateLimited, TranslateError
+from man_dich.translators import RateLimited, TranslateError, make_translator
 
 
 class FakeCapturer:
@@ -113,6 +113,27 @@ def test_slow_line_does_not_block_or_replace_newer_one(qapp, translating):
     assert wait_until(qapp, lambda: len(tr.calls) == 2, 3)
     wait_until(qapp, lambda: False, 0.2)
     assert s.out == ["[vi] second"]
+
+
+def test_one_at_a_time_model_skips_outdated_lines(qapp, translating):
+    """Model trên máy chậm hơn phụ đề: dịch xong câu đang dở thì tới thẳng câu mới nhất."""
+    tr = GatedTranslator("first")
+    tr.parallel = 1
+    s = translating(tr)
+    s._submit("first")
+    assert wait_until(qapp, lambda: s._busy == 1, 3)
+    for line in ("second", "third", "fourth"):
+        s._submit(line)
+    tr.gates["first"].set()
+    assert wait_until(qapp, lambda: s.out == ["[vi] first", "[vi] fourth"], 3)
+    s._submit("fifth")
+    assert wait_until(qapp, lambda: s.out[-1] == "[vi] fifth", 3)
+    assert [c[0][0] for c in tr.calls] == ["first", "fourth", "fifth"] and s._busy == 0
+
+
+def test_only_on_device_engines_translate_one_at_a_time():
+    assert {e: make_translator(Settings(engine=e)).parallel for e in ("local", "local7b", "apple", "google")} == {
+        "local": 1, "local7b": 1, "apple": 1, "google": 3}
 
 
 def test_late_translation_still_shown_until_newer_is_ready(qapp, translating):

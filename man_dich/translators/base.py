@@ -113,6 +113,8 @@ class PoliteTranslator:
 class CachedTranslator:
     """Nhớ các câu đã dịch để phụ đề lặp lại không phải gọi dịch vụ lần nữa."""
 
+    parallel = 3  # số câu phụ đề nên dịch cùng lúc
+
     def __init__(self, inner, size: int = 2000):
         self.inner, self.size = inner, size
         self._cache: OrderedDict = OrderedDict()

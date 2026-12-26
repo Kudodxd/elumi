@@ -48,7 +48,9 @@ class LiveSession(QObject):
 
     Google thường mất 0,5–2,5 giây cho một câu mới, có khi lâu hơn thời gian
     phụ đề đứng trên màn hình. Vì vậy các câu được dịch song song, và bản dịch
-    đến muộn vẫn được hiện, trừ khi đã hiện bản dịch của câu mới hơn.
+    đến muộn vẫn được hiện, trừ khi đã hiện bản dịch của câu mới hơn. Model trên
+    máy chỉ làm được một câu mỗi lúc: chỉ câu mới nhất được chờ, câu cũ hơn bị bỏ,
+    nên dịch chậm cũng không tụt lại ngày càng xa.
     """
 
     changed = Signal()              # phụ đề vừa sang câu mới, bản dịch chưa có
@@ -72,8 +74,8 @@ class LiveSession(QObject):
         self._stop = threading.Event()
         self._paused = threading.Event()
         self._cond = threading.Condition()
-        self._queue: deque[tuple[int, str, tuple]] = deque(maxlen=self.WORKERS)
-        self._seq = self._shown = 0
+        self._queue: deque[tuple[int, str, tuple]] = deque()
+        self._seq = self._shown = self._busy = 0
         self._history: deque[str] = deque(maxlen=3)
         self._reader = threading.Thread(target=self._read_loop, name="doc-phu-de", daemon=True)
         self._workers = [
@@ -105,6 +107,7 @@ class LiveSession(QObject):
         """Đổi bộ dịch hoặc ngôn ngữ ngay giữa chừng, từ câu kế tiếp."""
         with self._cond:
             self.translator, self.target = translator, target
+            self._cond.notify_all()
 
     def pause(self):
         """Ngừng chụp và đọc, giữ nguyên vùng đã chọn."""
@@ -166,6 +169,9 @@ class LiveSession(QObject):
                 pause = 1.0
             self._stop.wait(max(0.02, pause - (time.monotonic() - started)))
 
+    def _parallel(self) -> int:
+        return min(self.WORKERS, getattr(self.translator, "parallel", self.WORKERS))
+
     def _submit(self, text: str):
         if not text:
             self._emit(self.cleared)
@@ -174,6 +180,8 @@ class LiveSession(QObject):
         with self._cond:
             self._seq += 1
             self._queue.append((self._seq, text, tuple(h for h in self._history if h != text)))
+            while len(self._queue) > self._parallel():
+                self._queue.popleft()
             if not self._history or self._history[-1] != text:
                 self._history.append(text)
             self._cond.notify()
@@ -181,11 +189,13 @@ class LiveSession(QObject):
     def _translate_loop(self):
         while True:
             with self._cond:
-                self._cond.wait_for(lambda: self._queue or self._stop.is_set())
+                self._cond.wait_for(
+                    lambda: self._stop.is_set() or self._queue and self._busy < self._parallel())
                 if self._stop.is_set():
                     return
                 seq, text, context = self._queue.popleft()
                 translator, target = self.translator, self.target
+                self._busy += 1
             try:
                 result = translator.translate([text], target, context)[0]
                 signal = self.translated
@@ -194,6 +204,8 @@ class LiveSession(QObject):
             except Exception as e:
                 signal, result = self.untranslated, f"Lỗi khi dịch: {e}"
             with self._cond:
+                self._busy -= 1
+                self._cond.notify()
                 if seq > self._shown:
                     self._shown = seq
                     self._emit(signal, text, result)
