@@ -77,10 +77,12 @@ class _Floating(QWidget):
 
 
 class Draggable(_Floating):
-    """Cửa sổ nổi kéo đi được."""
+    """Cửa sổ nổi kéo đi được. Bấm hay kéo xong, bàn phím vẫn ở app khác: phím cách vẫn dừng được video."""
 
     def __init__(self):
         super().__init__()
+        self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)  # không thì chỉ cửa sổ có bàn phím mới hiện
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self._moved = False
         self._drag = None

@@ -132,6 +132,7 @@ class HistoryPanel(Card):
 
     def __init__(self, sentences, height: int):
         super().__init__()
+        self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, False)  # để chọn chữ rồi ⌘C được
         title = QLabel("Các câu đã qua")
         title.setStyleSheet("color: #f1f1f1; font-size: 14px; font-weight: 600;")
         hint = QLabel("Bấm vào một từ để xem nghĩa")
