@@ -28,7 +28,8 @@ def main():
     while len(head := sys.stdin.buffer.read(4)) == 4:
         audio = np.frombuffer(sys.stdin.buffer.read(4 * struct.unpack("<I", head)[0]), np.float32)
         t = time.time()
-        size = {"audio_ctx": min(1500, int(len(audio) / 16000 * 50) + 128)} if short else {}
+        # Dưới 768 thì model viết ra chữ vô nghĩa (đã đo).
+        size = {"audio_ctx": min(1500, max(768, int(len(audio) / 16000 * 50) + 128))} if short else {}
         parts = model.transcribe(audio, language=language, initial_prompt=HINTS.get(language, ""), no_context=True,
                                  **size)
         text = " ".join(p.text.strip() for p in parts).strip()  # thư viện đã bỏ dấu cách đầu khúc
