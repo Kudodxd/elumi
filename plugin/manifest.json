@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Màn Dịch cho YouTube",
+  "version": "0.1.2",
+  "description": "Hiện phụ đề gốc và bản dịch tiếng Việt trên video YouTube, bấm vào từ để xem nghĩa, xem lại câu đã qua.",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["page.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["cues.js", "content.js"],
+      "css": ["content.css"],
+      "run_at": "document_start"
+    }
+  ]
+}
