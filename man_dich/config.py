@@ -14,12 +14,13 @@ API_KEYS = {
     "deepl": ("deepl-api-key", "DEEPL_API_KEY"),
 }
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
-ENGINES = ("google", "local", "local7b", "apple", "deepl", "claude")
+DEFAULT_ENGINE = "local"
+ENGINES = ("local", "local7b", "apple", "google", "deepl", "claude")
 
 
 @dataclass
 class Settings:
-    engine: str = "google"
+    engine: str = DEFAULT_ENGINE
     target: str = DEFAULT_TARGET
     claude_model: str = DEFAULT_CLAUDE_MODEL
     font_size: int = 24
@@ -28,7 +29,7 @@ class Settings:
 
     def __post_init__(self):
         if self.engine not in ENGINES:
-            self.engine = "google"
+            self.engine = DEFAULT_ENGINE
         if self.target not in TARGETS:
             self.target = DEFAULT_TARGET
         if not isinstance(self.claude_model, str) or not self.claude_model.strip():

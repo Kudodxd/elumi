@@ -1,8 +1,10 @@
 import os
+import threading
 from pathlib import Path
 
 import pytest
 from conftest import subtitle_image, wait_until
+from PySide6.QtCore import QRect
 from PySide6.QtWidgets import QInputDialog
 
 from man_dich.config import Settings, load_settings
@@ -65,6 +67,7 @@ def test_missing_model_is_explained_and_never_falls_back(monkeypatch, engine, na
 def test_window_reports_loading_and_error(qapp, make, monkeypatch):  # noqa: F811
     c = make([subtitle_image([])])
     w = c.window
+    w.engine.setCurrentIndex(w.engine.findData("google"))
     w.engine.setCurrentIndex(w.engine.findData("local"))
     assert "Đang mở" in w.status.text() and "không gửi đi đâu" in w.privacy.text()
     assert wait_until(qapp, lambda: FILE_NAME in w.status.text(), 5)
@@ -79,8 +82,72 @@ def test_window_reports_loading_and_error(qapp, make, monkeypatch):  # noqa: F81
     assert not w.form.isRowVisible(w.names_button) and w.status.text() == ""
 
 
-def test_default_engine_is_unchanged():
-    assert Settings().engine == "google"
+def test_local_model_is_the_default(tmp_path):
+    assert Settings().engine == Settings(engine="không có").engine == load_settings().engine == "local"
+    (tmp_path / "settings.json").write_text('{"engine": "google"}')
+    assert load_settings().engine == "google"  # đã tự chọn bộ khác thì giữ nguyên
+
+
+def test_default_model_loads_in_background_at_startup(qapp, make, monkeypatch):  # noqa: F811
+    loaded, go = [], threading.Event()
+    monkeypatch.setattr(MODEL, "_load", lambda: (go.wait(5), loaded.append(threading.current_thread().name)))
+    c = make([subtitle_image([])])
+    monkeypatch.setattr(c.live_ocr, "load", lambda: None)
+    c.run(ask_permission=False)
+    assert "Đang mở model Hy-MT3 1.8B" in c.window.status.text() and not loaded  # cửa sổ không phải chờ model
+    go.set()
+    assert wait_until(qapp, lambda: "sẵn sàng" in c.window.status.text(), 5)
+    assert loaded == ["mo-model"] and c.window.switch_button.isHidden()
+
+
+def test_broken_model_only_offers_google(qapp, make, monkeypatch):  # noqa: F811
+    c = make([subtitle_image([])])
+    monkeypatch.setattr(c.live_ocr, "load", lambda: None)
+    c.run(ask_permission=False)
+    w = c.window
+    assert wait_until(qapp, lambda: FILE_NAME in w.status.text(), 5)
+    assert not w.switch_button.isHidden() and c.settings.engine == "local"
+    w.switch_button.click()  # chỉ đổi khi người dùng bấm
+    assert c.settings.engine == load_settings().engine == w.engine.currentData() == "google"
+    assert w.switch_button.isHidden() and w.status.text() == ""
+
+
+def test_live_error_offers_google_and_switch_applies_at_once(qapp, make):  # noqa: F811
+    class Model:
+        def __init__(self, reply):
+            self.reply = reply
+
+        def translate(self, texts, target, context=()):
+            if self.reply is None:
+                raise TranslateError("Model trên máy gặp lỗi.")
+            return [f"{self.reply} {target}"] * len(texts)
+
+    c = make([subtitle_image(["We should leave right now."])] * 8 + [subtitle_image(["The train has already left."])])
+    c.translator_factory = lambda s: Model(None if s.engine == "local" else s.engine)
+    c.start_live(QRect(100, 500, 600, 80), c._get_translator())
+    assert wait_until(qapp, lambda: "đổi bộ dịch" in c.overlay.note.text(), 15)
+    assert not c.window.switch_button.isHidden() and c.settings.engine == "local"
+    c.window.switch_button.click()
+    assert wait_until(qapp, lambda: c.overlay.label.text() == "google vi", 15) and c.window.switch_button.isHidden()
+
+
+def test_switch_to_engine_without_key_stops_live(qapp, make):  # noqa: F811
+    c = make([subtitle_image(["We should leave right now."])])
+    c.start_live(QRect(100, 500, 600, 80), c._get_translator())
+    c.translator_factory = make_translator
+    c.window.engine.setCurrentIndex(c.window.engine.findData("deepl"))
+    assert c.session is None and "Chưa có khoá DeepL" in c.window.status.text()
+
+
+def test_region_error_offers_google_only_for_translator(qapp, make):  # noqa: F811
+    c = make([])
+    c._region_failed("Không đọc thấy chữ nào.")
+    assert c.window.switch_button.isHidden()
+    c._region_failed("Model trên máy gặp lỗi.", True)
+    assert not c.window.switch_button.isHidden()
+    c.settings.engine = "google"
+    c._region_failed("Không kết nối được.", True)
+    assert c.window.switch_button.isHidden()
 
 
 @pytest.mark.skipif(not REAL.exists(), reason="chưa tải model")

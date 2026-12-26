@@ -12,6 +12,7 @@ from man_dich.translators import (
     RateLimited, TranslateError, make_translator,
 )
 from man_dich.translators.deepl import FREE, MAIN
+from man_dich.translators.local import LocalTranslator
 
 
 class FakeSession:
@@ -288,7 +289,8 @@ def test_deepl_network_error_never_carries_the_key():
 # --- Chọn bộ dịch ---
 
 def test_factory_follows_settings():
-    assert isinstance(make_translator(Settings()).inner.inner, GoogleTranslator)
+    assert isinstance(make_translator(Settings()).inner.inner, LocalTranslator)
+    assert isinstance(make_translator(Settings(engine="google")).inner.inner, GoogleTranslator)
     with pytest.raises(TranslateError, match="Chưa có khoá DeepL"):
         make_translator(Settings(engine="deepl"))
     for engine in ("deepl", "claude"):

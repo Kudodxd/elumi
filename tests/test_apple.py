@@ -52,6 +52,6 @@ def test_restarts_after_no_answer(helper, word):
 
 
 def test_engine_is_optional_and_never_downloads():
-    assert Settings().engine == "google" and ENGINES["apple"].on_device and not ENGINES["apple"].uses_names
+    assert Settings().engine != "apple" and ENGINES["apple"].on_device and not ENGINES["apple"].uses_names
     code = SOURCE.read_text()
     assert "prepareTranslation" not in code and json.dumps("missing") in code

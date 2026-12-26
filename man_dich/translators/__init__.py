@@ -25,14 +25,14 @@ class Engine:
 
 
 ENGINES = {e.id: e for e in (
-    Engine("google", "Google Translate", "Google Translate (không cần khoá)", False,
-           lambda s: GoogleTranslator()),
-    Engine("local", "Hy-MT3", "Hy-MT3 1.8B (chạy trên máy, không gửi chữ đi)", False,
+    Engine("local", "Hy-MT3 1.8B", "Hy-MT3 1.8B (mặc định, chạy trên máy)", False,
            lambda s: LocalTranslator(parse_names(s.names)), MODEL.load, MODEL.unload, True, True),
     Engine("local7b", "Hy-MT3 7B", "Hy-MT3 7B (chạy trên máy, dịch kỹ hơn nhưng chậm)", False,
            lambda s: LocalTranslator(parse_names(s.names), BIG_MODEL), BIG_MODEL.load, BIG_MODEL.unload, True, True),
     Engine("apple", "Apple Translation", "Apple Translation (chạy trên máy, nhanh nhất)", False,
            lambda s: AppleTranslator(), HELPER.load, HELPER.unload, True),
+    Engine("google", "Google Translate", "Google Translate (qua mạng, không cần khoá)", False,
+           lambda s: GoogleTranslator()),
     Engine("deepl", "DeepL", "DeepL (cần khoá API)", True,
            lambda s: DeepLTranslator(load_api_key("deepl"))),
     Engine("claude", "Claude", "Claude (cần khoá API)", True,

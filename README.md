@@ -31,10 +31,8 @@ trong cảnh phim. Chữ của cảnh nằm sát ngay cạnh phụ đề thì v�
 
 Chọn trong mục "Dịch bằng" của cửa sổ app.
 
-- **Google Translate** (mặc định): không cần khoá. Đây là địa chỉ không chính
-  thức nên Google có thể chặn khi gọi nhiều. Lúc bị chặn, app hiện câu gốc và tự
-  chờ, mỗi lần lâu gấp đôi, tối đa 15 phút.
-- **Hy-MT3 1.8B**: chạy ngay trên máy, không gửi chữ đi đâu, tốn khoảng 1,9 GB bộ nhớ.
+- **Hy-MT3 1.8B** (mặc định): chạy ngay trên máy, không gửi chữ đi đâu, tốn khoảng
+  1,9 GB bộ nhớ. App mở sẵn model ở nền ngay khi khởi động.
   Cần file `models/Hy-MT3-1.8B-Q4_K_M.gguf` tải từ
   https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF (1,35 GB, giấy phép Apache 2.0).
   Bấm "Sửa bảng tên…" để quy định cách dịch tên riêng, mỗi dòng một tên, ví dụ
@@ -47,6 +45,9 @@ Chọn trong mục "Dịch bằng" của cửa sổ app.
   nhất, nhưng hay để nguyên tên kiểu Bai Yue và dịch phim kém hơn Hy-MT3. Gói
   ngôn ngữ thêm trong Cài đặt hệ thống › Cài đặt chung › Ngôn ngữ & Vùng › Ngôn
   ngữ dịch; app không tự tải. Cần công cụ Swift của Xcode để biên dịch lần đầu.
+- **Google Translate**: không cần khoá, chữ gửi qua mạng. Đây là địa chỉ không chính
+  thức nên Google có thể chặn khi gọi nhiều. Lúc bị chặn, app hiện câu gốc và tự
+  chờ, mỗi lần lâu gấp đôi, tối đa 15 phút.
 - **DeepL**: cần khoá API của DeepL.
 - **Claude**: cần khoá API, tính tiền theo lượng dùng. Đổi model trong cửa sổ app
   nếu muốn nhanh hoặc rẻ hơn. Model mặc định, `claude-opus-5-6`, yêu cầu
@@ -54,7 +55,9 @@ Chọn trong mục "Dịch bằng" của cửa sổ app.
 
 Khoá API lưu trong Keychain. OCR chạy trên máy. Với các dịch vụ trên mạng, chỉ
 phần chữ đọc được gửi đi, không gửi hình ảnh. Bộ dịch đang chọn gặp lỗi thì app
-báo lỗi, không tự chuyển sang dịch vụ khác.
+báo lỗi, không tự chuyển sang dịch vụ khác. Nếu bộ dịch trên máy hỏng, cửa sổ app
+có nút chuyển sang Google để bạn tự quyết. Đổi bộ dịch lúc đang dịch phụ đề thì câu
+kế tiếp dùng ngay bộ mới.
 
 ## Dành cho người sửa code
 

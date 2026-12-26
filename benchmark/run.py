@@ -1,18 +1,23 @@
 """Phát từng đoạn video, cho Màn Dịch dịch trực tiếp và ghi lại mọi sự kiện.
 
-    .venv/bin/python benchmark/run.py TEN_LUOT [--engine local] [--only id,id]
+    .venv/bin/python benchmark/run.py TEN_LUOT [--engine local] [--only id,id] [--code COMMIT]
 
 Kết quả thô nằm ở benchmark/data/runs/TEN_LUOT/<đoạn>.json. Các đoạn chạy lần
-lượt vì dùng chung một màn hình.
+lượt vì dùng chung một màn hình. Màn Dịch đang mở để dùng vẫn cứ để mở: phần chấm
+điểm là một bản chạy riêng. --code chạy app theo một commit cũ mà không đụng tới
+thư mục man_dich hiện tại.
 """
 import argparse
 import http.server
 import json
 import os
+import signal
 import subprocess
+import tarfile
 import threading
 import time
 from functools import partial
+from io import BytesIO
 
 import Quartz
 from chrome import Chrome
@@ -23,16 +28,40 @@ APP = HERE.parent / "Màn Dịch.app"
 STRIP = (0.70, 0.29)  # dải phụ đề: bắt đầu ở 70% chiều cao khung hình, cao 29%
 
 
+def app_pids() -> set[int]:
+    found = subprocess.run(["pgrep", "-f", "--", "-m man_dich"], capture_output=True, text=True).stdout
+    return {int(p) for p in found.split()}
+
+
+def code_at(commit: str):
+    """Chép man_dich của một commit ra thư mục riêng trong benchmark/data."""
+    folder = DATA / "code" / commit
+    if not (folder / "man_dich").exists():
+        packed = subprocess.run(["git", "-C", str(HERE.parent), "archive", commit, "man_dich"],
+                                capture_output=True, check=True).stdout
+        with tarfile.open(fileobj=BytesIO(packed)) as tar:
+            tar.extractall(folder, filter="data")
+    return folder
+
+
 class App:
     """Nói chuyện với phần live.py trong app qua hai file."""
 
-    def __init__(self):
-        if subprocess.run(["pgrep", "-f", "--", "-m man_dich"], capture_output=True).stdout:
-            raise SystemExit("Hãy thoát Màn Dịch trước khi chấm điểm.")
+    def __init__(self, commit: str = ""):
         home = DATA / "home"  # cài đặt riêng, không đụng tới cài đặt người dùng
         home.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["open", "-g", "--env", "MANDICH_BENCH=1", "--env", f"MANDICH_HOME={home}", str(APP)], check=True)
+        env = {"MANDICH_BENCH": "1", "MANDICH_HOME": home}
+        self.code = code_at(commit) if commit else HERE.parent
+        if commit:
+            env |= {"PYTHONSAFEPATH": "1", "PYTHONPATH": f"{self.code}:{HERE.parent}",
+                    "MANDICH_MODELS": HERE.parent / "models"}
+        before = app_pids()
+        subprocess.run(["open", "-n", "-g", *(x for k, v in env.items() for x in ("--env", f"{k}={v}")), str(APP)],
+                       check=True)
         time.sleep(4)
+        self.pids = app_pids() - before
+        if len(self.pids) != 1:
+            raise SystemExit(f"Không mở được bản Màn Dịch để chấm điểm: {self.pids}")
 
     def ask(self, op: str, wait: float = 20, **data):
         me = str(time.time())
@@ -54,7 +83,8 @@ class App:
         raise TimeoutError(op)
 
     def close(self):
-        subprocess.run(["pkill", "-TERM", "-f", "--", "-m man_dich"])
+        for pid in self.pids & app_pids():  # chỉ tắt bản do mình mở
+            os.kill(pid, signal.SIGTERM)
 
 
 def serve():
@@ -65,6 +95,13 @@ def serve():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(HERE)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{server.server_port}/player.html"
+
+
+def start_app(app, rect, chrome, engine):
+    running = app.ask("start", rect=rect, chrome=chrome.process.pid, engine=engine)["code"]
+    if running != str(app.code):
+        raise SystemExit(f"App đang chạy mã ở {running}, không phải {app.code}")
+    time.sleep(0.7)
 
 
 def play(clip, chrome, app, engine):
@@ -85,8 +122,7 @@ def play(clip, chrome, app, engine):
     x, y = s["origin"][0] + s["stage"][0], s["origin"][1] + s["stage"][1]
     w, h = s["stage"][2:]
     rect = [round(x), round(y + h * STRIP[0]), round(w), round(h * STRIP[1])]
-    app.ask("start", rect=rect, chrome=chrome.process.pid, engine=engine)
-    time.sleep(0.7)
+    start_app(app, rect, chrome, engine)
     chrome.js("v.play().then(()=>1)")
     end = time.time() + length * 2 + 30
     while time.time() < end and chrome.js("v.currentTime") < start + length + 1:
@@ -109,8 +145,7 @@ def play_youtube(clip, chrome, app, engine):
     rect = [round(info["origin"][0] + box[0]), round(info["origin"][1] + box[1]), round(box[2]), round(box[3])]
     chrome.js("""window.clock=[];window.clockTimer=setInterval(()=>{
       clock.push([Date.now()/1000,document.querySelector('video').currentTime])},50);1""")
-    app.ask("start", rect=rect, chrome=chrome.process.pid, engine=engine)
-    time.sleep(0.7)
+    start_app(app, rect, chrome, engine)
     chrome.js("document.querySelector('video').play().then(()=>1)")
     end = time.time() + length * 2 + 30
     while time.time() < end and chrome.js("document.querySelector('video').currentTime") < start + length:
@@ -137,6 +172,7 @@ def main():
     parser.add_argument("name")
     parser.add_argument("--engine", default="local")
     parser.add_argument("--only", default="")
+    parser.add_argument("--code", default="", help="chạy app theo mã của commit này")
     args = parser.parse_args()
     only = set(filter(None, args.only.split(",")))
     clips = [c for c in json.loads(CLIPS.read_text())["clips"]
@@ -146,7 +182,7 @@ def main():
     if locked():
         raise SystemExit("Màn hình đang khoá hoặc tắt nên không phát video được. Mở khoá máy rồi chạy lại.")
     awake = subprocess.Popen(["caffeinate", "-d", "-w", str(os.getpid())])  # giữ màn hình sáng tới khi chạy xong
-    app, page = App(), serve()
+    app, page = App(args.code), serve()
     chrome = Chrome(page)
     try:
         time.sleep(1)

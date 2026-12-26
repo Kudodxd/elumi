@@ -101,6 +101,11 @@ class LiveSession(QObject):
     def paused(self) -> bool:
         return self._paused.is_set()
 
+    def use(self, translator, target: str):
+        """Đổi bộ dịch hoặc ngôn ngữ ngay giữa chừng, từ câu kế tiếp."""
+        with self._cond:
+            self.translator, self.target = translator, target
+
     def pause(self):
         """Ngừng chụp và đọc, giữ nguyên vùng đã chọn."""
         self._paused.set()
@@ -180,8 +185,9 @@ class LiveSession(QObject):
                 if self._stop.is_set():
                     return
                 seq, text, context = self._queue.popleft()
+                translator, target = self.translator, self.target
             try:
-                result = self.translator.translate([text], self.target, context)[0]
+                result = translator.translate([text], target, context)[0]
                 signal = self.translated
             except TranslateError as e:
                 signal, result = self.untranslated, str(e)
@@ -237,7 +243,7 @@ class RegionJob(QObject):
     """Dịch một vùng đúng một lần."""
 
     done = Signal(list)
-    failed = Signal(str)
+    failed = Signal(str, bool)  # thông báo, có phải lỗi của bộ dịch không
 
     def __init__(self, capturer, ocr, translator, region: Rect, target: str):
         super().__init__()
@@ -251,6 +257,6 @@ class RegionJob(QObject):
         try:
             self.done.emit(translate_region(*self._args))
         except (CaptureError, TranslateError) as e:
-            self.failed.emit(str(e))
+            self.failed.emit(str(e), isinstance(e, TranslateError))
         except Exception as e:
-            self.failed.emit(f"Lỗi khi dịch vùng: {e}")
+            self.failed.emit(f"Lỗi khi dịch vùng: {e}", False)

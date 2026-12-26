@@ -14,7 +14,7 @@ import Quartz
 from PySide6.QtCore import QRect, QTimer
 
 from man_dich.capture import CaptureError, Rect
-from man_dich.config import Settings
+from man_dich.config import PROJECT_DIR, Settings
 from man_dich.textutil import lines_to_text
 from man_dich.translators import ENGINES, make_translator
 
@@ -126,7 +126,7 @@ class Bench:
         s.untranslated.connect(lambda a, why: self.log("untranslated", a, why))
         s.failed.connect(lambda m, fatal: self.log("failed", m, fatal))
         self.started, self.cpu = time.time(), cpu_seconds()
-        self.reply(ok=True)
+        self.reply(code=str(PROJECT_DIR))
 
     def do_stop(self, cmd):
         wall, cpu = time.time() - self.started, cpu_seconds() - self.cpu

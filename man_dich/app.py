@@ -109,6 +109,11 @@ class ControlWindow(QWidget):
         self.privacy.setStyleSheet("color: gray; font-size: 11px;")
         self.status = QLabel()
         self.status.setWordWrap(True)
+        # Bộ dịch trên máy hỏng thì chỉ gợi ý; chữ chỉ ra mạng khi người dùng tự bấm.
+        self.switch_button = QPushButton("Chuyển sang Google Translate (gửi chữ qua mạng)")
+        self.switch_button.clicked.connect(
+            lambda: self.engine.setCurrentIndex(self.engine.findData("google")))
+        self.switch_button.hide()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -123,6 +128,7 @@ class ControlWindow(QWidget):
         layout.addSpacing(4)
         layout.addLayout(self.form)
         layout.addWidget(self.status)
+        layout.addWidget(self.switch_button)
         layout.addWidget(self.privacy)
 
         self.target.currentIndexChanged.connect(self._apply)
@@ -141,6 +147,11 @@ class ControlWindow(QWidget):
             "Chữ được đọc và dịch ngay trên máy, không gửi đi đâu." if engine.on_device else
             "Chữ được đọc ngay trên máy. Chỉ phần chữ đọc được, không phải hình ảnh, gửi tới "
             f"{engine.name} để dịch.")
+        self.adjustSize()
+
+    def offer_google(self, offer: bool):
+        """Hiện nút chuyển sang Google khi bộ dịch trên máy đang chọn không chạy được."""
+        self.switch_button.setVisible(offer and ENGINES[self.settings.engine].on_device)
         self.adjustSize()
 
     def _apply(self):
@@ -251,6 +262,7 @@ class Controller(QObject):
             return
         old, self._prepared = self._prepared, name
         self.window.status.setText("")
+        self.window.offer_google(False)
         prepare = ENGINES[name].prepare
         if prepare:
             self.window.status.setText(f"Đang mở model {ENGINES[name].name}…")
@@ -270,6 +282,7 @@ class Controller(QObject):
     def _engine_ready(self, name: str, error: str):
         if name == self.settings.engine:
             self.window.status.setText(error or f"Model {ENGINES[name].name} đã sẵn sàng.")
+            self.window.offer_google(bool(error))
 
     def show_window(self):
         self.window.set_permission(self.has_permission())
@@ -278,9 +291,17 @@ class Controller(QObject):
         self.window.raise_()
 
     def _settings_changed(self):
-        self._translator = None
+        self._translator, error = None, ""
+        if self.session:  # đang dịch dở thì câu kế tiếp dùng ngay bộ dịch vừa chọn
+            try:
+                self.session.use(self._get_translator(), self.settings.target)
+            except TranslateError as e:  # ví dụ chưa có khoá: dừng, không lén dùng tiếp bộ cũ
+                self.stop_live()
+                error = str(e)
         self._prepare_engine()
         self._save_settings()
+        if error:
+            self.window.status.setText(error)
 
     def _save_settings(self):
         try:
@@ -376,9 +397,8 @@ class Controller(QObject):
         self.session = LiveSession(self.capturer, self.live_ocr, translator,
                                    Rect(rect.x(), rect.y(), rect.width(), rect.height()),
                                    self.settings.target)
-        self.session.translated.connect(lambda _src, text: self.overlay and self.overlay.show_translation(text))
-        self.session.untranslated.connect(
-            lambda src, why: self.overlay and self.overlay.show_untranslated(src, why))
+        self.session.translated.connect(self._live_translated)
+        self.session.untranslated.connect(self._live_untranslated)
         self.session.changed.connect(lambda: self.overlay and self.overlay.source_changed())
         self.session.cleared.connect(lambda: self.overlay and self.overlay.source_cleared())
         self.session.failed.connect(self._live_failed)
@@ -386,6 +406,21 @@ class Controller(QObject):
         self.overlay.show()
         self.session.start()
         self._set_running(True)
+
+    def _live_translated(self, _source: str, text: str):
+        if not self.window.switch_button.isHidden():  # bộ dịch đã chạy lại được
+            self.window.status.setText("")
+            self.window.offer_google(False)
+        if self.overlay:
+            self.overlay.show_translation(text)
+
+    def _live_untranslated(self, source: str, why: str):
+        if ENGINES[self.settings.engine].on_device:
+            self.window.status.setText(why)
+            self.window.offer_google(True)
+            why += " Mở cửa sổ Màn Dịch để đổi bộ dịch."
+        if self.overlay:
+            self.overlay.show_untranslated(source, why)
 
     def _live_failed(self, message: str, fatal: bool):
         if fatal:
@@ -437,9 +472,10 @@ class Controller(QObject):
         activate_app()
         self.in_place.activateWindow()
 
-    def _region_failed(self, message: str):
+    def _region_failed(self, message: str, by_translator: bool = False):
         self.tray.setToolTip("Màn Dịch")
         self.window.status.setText(message)
+        self.window.offer_google(by_translator)
         self.show_window()
 
     def close_in_place(self):
