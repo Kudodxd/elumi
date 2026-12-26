@@ -10,6 +10,7 @@ from .words import Word
 FLOATING = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.NoDropShadowWindowHint)
 GAP = 10
+QWIDGETSIZE_MAX = (1 << 24) - 1  # của Qt, PySide6 không có sẵn tên này
 CORNER = 16  # nhấn cách góc chừng này thì kéo cả hai cạnh
 # Cạnh đi theo chuột khi kéo, (ngang, dọc): -1 trái hoặc trên, 1 phải hoặc dưới, 0 đứng yên
 CURSORS = {(0, 0): Qt.CursorShape.ArrowCursor,
@@ -66,6 +67,13 @@ class _Floating(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         float_everywhere(self)
+
+    def _place(self, box: QRect):
+        """Đặt chỗ rồi khoá kích cỡ: khung chỉ đổi cỡ qua app, macOS không tự kéo mép được."""
+        self.setMinimumSize(0, 0)
+        self.setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
+        self.setGeometry(box)
+        self.setFixedSize(box.size())
 
 
 class Draggable(_Floating):
@@ -253,7 +261,7 @@ class RegionFrame(_Floating):
 
     def _surround(self, region: QRect):
         self.region = region
-        self.setGeometry(region.adjusted(-self.OUT, -self.OUT, self.OUT, self.OUT))
+        self._place(region.adjusted(-self.OUT, -self.OUT, self.OUT, self.OUT))
         band = self.OUT + self.IN
         self.setMask(QRegion(self.rect()).subtracted(QRegion(self.rect().adjusted(band, band, -band, -band))))
 
@@ -466,7 +474,7 @@ class SubtitleOverlay(Draggable):
 
     def _relayout(self):
         size = self._fitting()
-        self.setGeometry(QRect(self.pos() if self._moved else place_beside(self.region, size, self._screen()), size))
+        self._place(QRect(self.pos() if self._moved else place_beside(self.region, size, self._screen()), size))
 
     def mousePressEvent(self, e):
         sides = sides_at(e.position().toPoint(), self.rect(), self.BAND)
@@ -492,7 +500,7 @@ class SubtitleOverlay(Draggable):
             new.moveRight(old.right())
         if down < 0 or not down and self.GROWS_UP:
             new.moveBottom(old.bottom())
-        self.setGeometry(new)
+        self._place(new)
 
     def mouseReleaseEvent(self, e):
         pull, self._pull = self._pull, None
@@ -634,7 +642,7 @@ class SpeechOverlay(SubtitleOverlay):
         screen, size = self.region, self._fitting()
         bottom = self.geometry().bottom() if self._moved else screen.bottom() - round(screen.height() * self.BOTTOM)
         x = self.x() if self._moved else screen.center().x() - size.width() // 2
-        self.setGeometry(QRect(QPoint(x, bottom + 1 - size.height()), size))
+        self._place(QRect(QPoint(x, bottom + 1 - size.height()), size))
 
 
 def fit_font(text: str, width: float, height: float, line_height: float) -> QFont:
