@@ -64,7 +64,7 @@ final class AppModel {
     @ObservationIgnored private var number = 0, first = 0  // số của câu mới nhất, và của câu đầu lần chạy này
     @ObservationIgnored private var gone = false           // phụ đề gốc đã tắt
     @ObservationIgnored private var shownAt = ContinuousClock.now
-    @ObservationIgnored private var hiding: Task<Void, Never>?
+    @ObservationIgnored private var hiding, load: Task<Void, Never>?
     @ObservationIgnored private var growing = Growing()
     @ObservationIgnored private var known: [String: String] = [:]
     @ObservationIgnored private var recent: [String] = []
@@ -96,6 +96,7 @@ final class AppModel {
         capture?.start()
         pip.onPause = { [weak self] in self?.pause($0) }
         if engine == .local { Task { _ = try? await local.translate("Hello.") } }  // mở model trước câu đầu tiên
+        load = Task { await noteLoad() }
         journal.add("bắt đầu: \(mode.rawValue), dịch bằng \(engine.rawValue), vùng \(NSCoder.string(for: area))")
     }
 
@@ -110,7 +111,24 @@ final class AppModel {
         number += 1
         first = number  // bản dịch của lần chạy trước về muộn thì bỏ
         hiding?.cancel()
+        load?.cancel()
         status = "Đã dừng."
+    }
+
+    /// Mỗi 20 giây ghi mức dùng máy vào nhật ký: hệ thống có thể tắt app ở nền nếu dùng CPU quá nhiều.
+    private func noteLoad() async {
+        func used() -> Double {
+            var u = rusage()
+            getrusage(RUSAGE_SELF, &u)
+            return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+        }
+        var before = used()
+        while (try? await Task.sleep(for: .seconds(20))) != nil {
+            let now = used(), away = UIApplication.shared.applicationState == .background
+            journal.add(String(format: "CPU %.0f%% của một nhân, còn %d MB, nhiệt %d%@", (now - before) / 20 * 100, os_proc_available_memory() / 1_048_576,
+                               ProcessInfo.processInfo.thermalState.rawValue, away ? ", ở nền" : ""))
+            before = now
+        }
     }
 
     /// Ngừng đọc và nghe mà không phải xin chia sẻ màn hình lại.
