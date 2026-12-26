@@ -2,7 +2,7 @@
 from functools import lru_cache
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QRawFont
 from PySide6.QtWidgets import QAbstractButton, QScrollArea, QToolButton, QVBoxLayout, QWidget
 
 from .config import Settings
@@ -29,12 +29,21 @@ OPTIONS = (
 )
 
 
+LETTERS = "ăâđêôơưĂÂĐÊÔƠƯàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ"
+
+
 @lru_cache(maxsize=1)
 def fonts() -> tuple:
-    """Các phông trên máy viết được tiếng Việt."""
+    """Các phông trên máy có đủ chữ tiếng Việt.
+
+    Phải tự xem từng chữ: trên macOS, bộ lọc tiếng Việt của Qt để lọt cả phông biểu tượng."""
+    def complete(name):
+        raw = QRawFont.fromFont(QFont(name))
+        return raw.isValid() and all(raw.supportsCharacter(ord(c)) for c in LETTERS)
+
     names = QFontDatabase.families(QFontDatabase.WritingSystem.Vietnamese)
-    return (("", "Mặc định của máy"),) + tuple(
-        (n, n) for n in names if not n.startswith(".") and not QFontDatabase.isPrivateFamily(n))
+    return (("", "Mặc định"),) + tuple(
+        (n, n) for n in names if not n.startswith(".") and not QFontDatabase.isPrivateFamily(n) and complete(n))
 
 
 def label_of(name: str, value, choices) -> str:
@@ -102,7 +111,7 @@ class Row(QAbstractButton):
             p.save()
             p.setPen(QPen(QColor("#8a8a8a"), 1))
             p.setBrush(QColor(self.color))
-            p.drawEllipse(QRectF(x, area.center().y() - 6, 12, 12))
+            p.drawEllipse(QRectF(x, area.center().y() - 5, 12, 12))
             p.restore()
             area.adjust(0 if self.arrow else 22, 0, -20 if self.arrow else 0, 0)
         if self.family:
@@ -122,7 +131,7 @@ class OptionsPanel(Draggable):
     changed = Signal()
     closed = Signal()
     TITLE = "Tùy chọn phụ đề"
-    WIDTH, HEADER = 280, 42
+    WIDTH, HEADER = 270, 42
 
     def __init__(self, settings: Settings):
         super().__init__()
@@ -139,9 +148,14 @@ class OptionsPanel(Draggable):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.viewport().setAutoFillBackground(False)
         self.setStyleSheet("QToolButton { color: #f1f1f1; border: none; font-size: 14px; font-weight: 600; padding: 0 6px; }"
-                           "QScrollArea { background: transparent; }")
+                           "QScrollArea { background: transparent; }"
+                           "QScrollBar { background: transparent; width: 10px; }"
+                           "QScrollBar::handle { background: rgba(255, 255, 255, 0.35); border-radius: 3px;"
+                           " min-height: 30px; margin: 2px; }"
+                           "QScrollBar::add-line, QScrollBar::sub-line { height: 0; }"
+                           "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }")
         self.resize(self.WIDTH, self.HEADER + Row.HEIGHT * (len(OPTIONS) + 1) + 9)
-        self.back.move(6, 0)
+        self.back.move(0, 0)
         self.close_button.setGeometry(self.WIDTH - 42, 0, 34, self.HEADER)
         self.scroll.setGeometry(0, self.HEADER + 1, self.WIDTH, self.height() - self.HEADER - 9)
         self.open_page(None)

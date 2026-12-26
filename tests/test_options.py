@@ -9,7 +9,7 @@ from man_dich import config
 from man_dich.app import Controller
 from man_dich.caption import EDGES, CaptionLabel, caption_font
 from man_dich.config import Settings
-from man_dich.options import OPTIONS, OptionsPanel, fonts, label_of, place_panel
+from man_dich.options import LETTERS, OPTIONS, OptionsPanel, fonts, label_of, place_panel
 from man_dich.overlay import SpeechOverlay, SubtitleOverlay
 
 SCREEN = QRect(0, 0, 1470, 956)
@@ -136,6 +136,27 @@ def test_background_hugs_each_line_and_edges_are_drawn(qapp):
     assert dark("none") == 0 and all(dark(e) for e in EDGES if e != "none")
 
 
+@pytest.mark.parametrize("edge", [e for e in EDGES if e != "none"])
+def test_edges_are_not_cut_off(qapp, edge):
+    img = label("gyợÂ", edge=edge).grab().toImage()
+    for y in (0, img.height() - 1):
+        assert max(img.pixelColor(x, y).alpha() for x in range(img.width())) < 40
+
+
+def test_outline_goes_around_the_ends_of_a_line(qapp):
+    def left(edge):
+        img = label("V", edge=edge).grab().toImage()
+        return min(x for x in range(img.width()) for y in range(img.height()) if img.pixelColor(x, y).alpha() > 128)
+
+    assert left("none") - left("outline") >= 3
+
+
+def test_listed_fonts_can_write_vietnamese(qapp):
+    names = [n for n, _ in fonts()]
+    assert names[0] == "" and len(names) > 1 and len(set(LETTERS)) == len(LETTERS)
+    assert not {"Apple Color Emoji", "Symbol", "Noto Color Emoji"} & set(names)
+
+
 def test_long_text_and_line_breaks_fit(qapp):
     one, many = label("Một"), label("Một câu dài để phải xuống dòng nhiều lần. " * 4)
     assert many.heightForWidth(400) > 3 * one.heightForWidth(400)
@@ -161,3 +182,13 @@ def test_panel_does_not_cover_the_caption(avoid):
 def test_values_outside_the_lists_still_have_a_name():
     assert label_of("font_size", 28, ()) == "117%" and label_of("window_opacity", 88, ()) == "88%"
     assert label_of("text_color", "#123456", (("#ffffff", "Trắng"),)) == "#123456"
+
+
+@pytest.mark.parametrize("width, height", [(1440, 932), (1470, 956), (1710, 1107), (1920, 1080)])
+def test_panel_stands_beside_the_speech_caption_on_common_screens(qapp, width, height):
+    """Đứng cạnh thì khung phụ đề cao lên khi tăng cỡ chữ cũng không chui xuống dưới bảng."""
+    screen = QRect(0, 0, width, height)
+    o = SpeechOverlay(screen, Settings())
+    size = QSize(OptionsPanel.WIDTH, 447)
+    assert place_panel(o.keep_clear(), size, screen).x() > o.geometry().right()
+    o.close()

@@ -2,18 +2,19 @@
 from math import ceil
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QTextLayout, QTextOption
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QTextLayout, QTextOption
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 _DARK, _LIGHT = "#101010", "#d0d0d0"
-# Kiểu cạnh -> các lớp chữ vẽ lót bên dưới: (dời ngang, dời dọc, màu), đơn vị là 1/16 cỡ chữ
+# Kiểu cạnh -> các lớp chữ vẽ lót bên dưới: (độ dời, màu), đơn vị là 1/16 cỡ chữ
 EDGES = {
     "none": (),
-    "shadow": ((1.8, 1.8, _DARK),),
-    "raised": tuple((d, d, _DARK) for d in (1.8, 1.2, 0.6)),
-    "depressed": ((0.7, 0.7, _LIGHT), (-0.7, -0.7, _DARK)),
-    "outline": tuple((x, y, _DARK) for x in (-1.2, 0, 1.2) for y in (-1.2, 0, 1.2) if x or y),
+    "shadow": ((1.8, _DARK),),
+    "raised": ((1.8, _DARK), (1.2, _DARK), (0.6, _DARK)),
+    "depressed": ((0.7, _LIGHT), (-0.7, _DARK)),
+    "outline": (),  # không dời mà vẽ viền quanh nét chữ
 }
+OUTLINE = 1.4  # phần viền lộ ra ngoài nét chữ
 
 
 def with_opacity(color: str, percent: float) -> QColor:
@@ -63,22 +64,28 @@ class CaptionLabel(QWidget):
         self.update()
 
     def _pad(self) -> int:
-        """Lề hai bên chữ, cũng là chỗ cho cạnh ký tự."""
+        """Lề hai bên chữ."""
         return ceil(self._font.pixelSize() / 4)
 
-    def _lay_out(self, width: int):
+    def _reach(self) -> int:
+        """Chỗ chừa trên và dưới để cạnh ký tự không bị cắt."""
+        far = OUTLINE if self.edge == "outline" else max((abs(d) for d, _ in EDGES[self.edge]), default=0)
+        return ceil(far * self._font.pixelSize() / 16)
+
+    def _lay_out(self, width: int, formats=()):
         layout = QTextLayout(self._text.replace("\n", "\u2028"), self._font)
         option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         layout.setTextOption(option)
-        pad, y = self._pad(), 0
+        layout.setFormats(list(formats))
+        pad, y = self._pad(), self._reach()
         layout.beginLayout()
         while (line := layout.createLine()).isValid():
             line.setLineWidth(max(1, width - 2 * pad))
             line.setPosition(QPointF(pad, y))
             y += ceil(line.height())
         layout.endLayout()
-        return layout, y
+        return layout, y + self._reach()
 
     def heightForWidth(self, width: int) -> int:
         return self._lay_out(width)[1] if self._text else 0
@@ -96,8 +103,15 @@ class CaptionLabel(QWidget):
                     p.fillRect(QRectF(box.x() - pad, line.y(), box.width() + 2 * pad, ceil(line.height())), self.back)
         p.setOpacity(self.color.alphaF() * (self.FADED if self.faded else 1))
         unit = self._font.pixelSize() / 16
-        for dx, dy, color in EDGES[self.edge]:
+        if self.edge == "outline":
+            stroke = QTextLayout.FormatRange()
+            stroke.start, stroke.length = 0, len(layout.text().encode("utf-16-le")) // 2  # Qt đếm theo UTF-16
+            stroke.format.setTextOutline(QPen(QColor(_DARK), 2 * OUTLINE * unit, Qt.PenStyle.SolidLine,
+                                              Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            # Đặt vào chính bố cục: đưa qua draw() thì Qt cắt viền theo khung từng dòng
+            self._lay_out(self.width(), [stroke])[0].draw(p, QPointF(0, 0))
+        for shift, color in EDGES[self.edge]:
             p.setPen(QColor(color))
-            layout.draw(p, QPointF(dx * unit, dy * unit))
+            layout.draw(p, QPointF(shift * unit, shift * unit))
         p.setPen(QColor(self.color.name()))
         layout.draw(p, QPointF(0, 0))

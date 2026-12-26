@@ -185,6 +185,7 @@ class SubtitleOverlay(Draggable):
         self.note.hide()
         self.options_button, self.pause_button, self.close_button = QToolButton(), QToolButton(), QToolButton()
         self.options_button.setText("⚙\ufe0e")  # \ufe0e: vẽ như chữ, không thành hình màu
+        self.options_button.setStyleSheet("font-size: 18px;")  # bánh răng của macOS nhỏ hơn hai dấu kia
         self.options_button.setToolTip("Tùy chọn phụ đề")
         self.options_button.clicked.connect(self.options_clicked)
         self.pause_button.clicked.connect(self.pause_toggled)
