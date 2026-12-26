@@ -71,7 +71,7 @@ kế tiếp dùng ngay bộ mới.
   - **Qwen3-ASR 1.7B** (mặc định, nhanh hơn): cần hai file trong thư mục `models`, tải
     từ https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF (2,5 GB, giấy phép Apache
     2.0): `Qwen3-ASR-1.7B-Q8_0.gguf` và `mmproj-Qwen3-ASR-1.7B-Q8_0.gguf`.
-  - **Whisper large-v3-turbo** (chậm hơn): cần file `models/ggml-large-v3-turbo-q8_0.bin`
+  - **Whisper large-v3-turbo** (chậm hơn một chút): cần file `models/ggml-large-v3-turbo-q8_0.bin`
     tải từ https://huggingface.co/ggerganov/whisper.cpp (874 MB, giấy phép MIT).
 - Dùng chung quyền Ghi màn hình đã bật, không dùng micro. App nghe mọi tiếng của
   máy, nên hãy tắt nhạc hoặc video khác đang phát cùng lúc.

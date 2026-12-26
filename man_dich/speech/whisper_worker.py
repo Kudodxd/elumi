@@ -38,7 +38,8 @@ def write(model, message: dict, audio: np.ndarray, stop) -> dict:
     if stop():
         return {}
     parts = model.transcribe(audio, language=language, initial_prompt=HINTS.get(language, "") + message["hint"],
-                             no_context=True, audio_ctx=size, abort_callback=stop)
+                             no_context=True, audio_ctx=size, abort_callback=stop,
+                             no_timestamps=True)  # có mốc giờ thì hay viết lặp lại câu (đã đo)
     return {"language": language, "parts": [p.text for p in parts]}
 
 

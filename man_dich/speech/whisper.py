@@ -21,14 +21,18 @@ NAMES = {code: name for name, (_, code) in LANGUAGES.items()}
 # Chú thích Whisper tự thêm khi chỉ có nhạc hoặc tiếng động, như [Music] hay （音楽）
 _NOTE = re.compile(r"\[[^]]*\]|\([^)]*\)|（[^）]*）|【[^】]*】|[♪♫]+")
 _MARKS = " 。！？!?…，、；;：:,."
+# Câu Whisper hay bịa ra khi không có ai nói, học từ phụ đề trên mạng
+_INVENTED = {"请不吝点赞订阅转发打赏支持明镜与点点栏目", "字幕由amaraorg社区提供", "ご視聴ありがとうございました",
+             "次の動画でお会いしましょう", "시청해주셔서감사합니다", "thanksforwatching", "thankyouforwatching"}
 
 
 def clean(parts: list[str], code: str) -> str:
-    """Lời nói thật trong các khúc Whisper viết ra; rỗng nếu chỉ là chú thích hoặc câu mẫu nó lặp lại."""
+    """Lời nói thật trong các khúc Whisper viết ra; rỗng nếu chỉ là chú thích, câu bịa hoặc câu mẫu nó lặp lại."""
     text = squeeze(join_text(p.replace("\ufffd", "").replace("♪", "") for p in parts))
     said = _NOTE.sub("", text).strip(_MARKS)
     echoed = len(said) >= 4 and said in HINTS.get(code, "")
-    return "" if echoed or not said else text
+    invented = "".join(c for c in said if c not in _MARKS).casefold() in _INVENTED
+    return "" if echoed or invented or not said else text
 
 
 class WhisperModel:

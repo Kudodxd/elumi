@@ -194,6 +194,8 @@ def test_whisper_notes_and_echoes_are_not_speech():
     assert clean(["♪ Yesterday ♪"], "en") == "Yesterday" and clean(["(笑) そうですね"], "ja") == "(笑) そうですね"
     assert clean(["请使用简体中文。"], "zh") == "" and clean(["中文。"], "zh") == "中文。"
     assert clean(["好" * 50], "zh") == "好"
+    assert clean(["请不吝点赞 订阅 转发 打赏支持明镜与点点栏目"], "zh") == clean(["Thanks for watching!"], "en") == ""
+    assert clean(["ご視聴ありがとうございました。"], "ja") == "" and clean(["Thank you."], "en") == "Thank you."
 
 
 def test_every_speech_model_can_be_chosen():

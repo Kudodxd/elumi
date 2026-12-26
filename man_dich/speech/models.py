@@ -5,5 +5,5 @@ from .whisper import WhisperModel
 # mã trong cài đặt -> (dòng trong danh sách chọn, model)
 SPEECH_MODELS = {
     "qwen": ("Qwen3-ASR 1.7B (mặc định, nhanh hơn)", SpeechModel()),
-    "whisper": ("Whisper large-v3-turbo (chậm hơn)", WhisperModel()),
+    "whisper": ("Whisper large-v3-turbo (chậm hơn một chút)", WhisperModel()),
 }
