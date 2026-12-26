@@ -17,6 +17,8 @@ struct SelfTest {
     private static let spoken = [
         ("en-US", "Good morning everyone. Today we are going to talk about the history of the city. It was founded more than two hundred years ago."),
         ("ja-JP", "おはようございます。今日は町の歴史についてお話しします。この町は二百年以上前に作られました。"),
+        ("zh-CN", "大家早上好。今天我们来谈谈这座城市的历史。它是在两百多年前建立的，当时这里只有几户人家。"),
+        ("ko-KR", "여러분 안녕하세요. 오늘은 이 도시의 역사에 대해 이야기하겠습니다. 이 도시는 이백 년도 더 전에 세워졌습니다."),
     ]
 
     func run() async {
@@ -26,6 +28,44 @@ struct SelfTest {
         await local()
         await model.local.unload()
         for (locale, text) in Self.spoken { await speech(locale, text) }
+        note("XONG")
+    }
+
+    /// Cho cả bốn bộ nghe cùng nghe một giọng, xem độ tin cậy có chỉ ra đúng ngôn ngữ không. Tham số `do-tieng`.
+    func languages() async {
+        note("BẮT ĐẦU đoán ngôn ngữ, giữ được \(AssetInventory.maximumReservedLocales) ngôn ngữ")
+        for (locale, text) in Self.spoken {
+            do {
+                var modules: [SpeechTranscriber] = []
+                for (code, _) in Listener.languages {
+                    guard let known = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) else { note("không nghe được \(code)"); continue }
+                    modules.append(SpeechTranscriber(locale: known, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [.transcriptionConfidence]))
+                }
+                if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) { try await request.downloadAndInstall() }
+                let sounds = await Self.speak(text, locale), converter = try await AnalyzerInputConverter.converter(compatibleWith: modules)
+                let input = try sounds.flatMap { try converter.convert($0, at: nil) }, started = ContinuousClock.now
+                let analyzer = SpeechAnalyzer(modules: modules)
+                let listening = modules.map { module in
+                    Task {
+                        var drafts: [String] = [], finals: [String] = []
+                        for try await r in module.results {
+                            let sure = r.text.runs.compactMap { $0[AttributeScopes.SpeechAttributes.ConfidenceAttribute.self] }
+                            let mean = sure.isEmpty ? "?" : String(format: "%.2f", sure.reduce(0, +) / Double(sure.count))
+                            if r.isFinal { finals.append("\(mean) \(String(r.text.characters))") } else { drafts.append(mean) }
+                        }
+                        return "\(finals.joined(separator: " | ")) (nháp: \(drafts.prefix(12).joined(separator: " ")))"
+                    }
+                }
+                _ = try await analyzer.analyzeSequence(AsyncStream { out in
+                    input.forEach { out.yield($0) }
+                    out.finish()
+                })
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+                for (module, task) in zip(modules, listening) { note("giọng \(locale), bộ nghe \(module.selectedLocales.first?.identifier ?? "?"): \(try await task.value)") }
+                let length = sounds.reduce(0) { $0 + Double($1.frameLength) / $1.format.sampleRate }
+                note(String(format: "giọng %@: %.1f giây tiếng, bốn bộ cùng nghe hết %.1f giây", locale, length, seconds(started)))
+            } catch { note("đoán ngôn ngữ LỖI \(error)") }
+        }
         note("XONG")
     }
 
