@@ -38,12 +38,14 @@ private func isOwn(_ c: Unicode.Scalar, _ code: String) -> Bool? {
 }
 
 /// Giây mà người ta bắt đầu nói ngôn ngữ đó, nil nếu không có. Đoạn nghe thử còn dính tiếng cũ ở đầu, chỗ đó bộ nghe chép bừa
-/// với độ tin cậy thấp: tìm chỗ mà từ đó tới cuối đáng tin nhất. words: chữ, độ tin cậy, giây bắt đầu của từng từ.
-public func spokenStart(_ words: [(String, Double, Double)], of code: String) -> Double? {
+/// với độ tin cậy thấp: tìm chỗ mà từ đó tới cuối đáng tin nhất. words: chữ, độ tin cậy, giây bắt đầu và kết thúc của từng từ.
+public func spokenStart(_ words: [(String, Double, Double, Double)], of code: String) -> Double? {
     var sum = 0.0, best = 0.0, start: Double?
-    for (text, sure, from) in words.reversed() {
-        for c in text.unicodeScalars where c.properties.isAlphabetic { sum += isOwn(c, code).map { ($0 ? sure : 0) - 0.4 } ?? 0 }
-        if sum > best { (best, start) = (sum, from) }
+    for (text, sure, from, to) in words.reversed() {
+        let letters = text.unicodeScalars.filter(\.properties.isAlphabetic)
+        for c in letters { sum += isOwn(c, code).map { ($0 ? sure : 0) - 0.4 } ?? 0 }
+        // Bằng nhau là katakana đứng ngay trước, lấy luôn. Từ đầu tiên có khi bị ghi là bắt đầu sớm hơn thật vài giây.
+        if !letters.isEmpty && (sum > best || start != nil && sum == best) { (best, start) = (sum, max(from, to - 0.6)) }
     }
     return start
 }

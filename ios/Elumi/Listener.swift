@@ -100,7 +100,7 @@ final class Listener {
             if let new, new != code {
                 // Mốc good chỉ gần đúng, có khi đã lấn vài giây sang tiếng mới, nên tìm chỗ bắt đầu từ trước đó 4 giây.
                 let wide = lock.withLock { recent.since(max(mark, good - 4)) }
-                return (new, try await Self.hear(wide.sounds, in: new).start.map { wide.start + $0 - 0.2 } ?? good)
+                return (new, try await Self.hear(wide.sounds, in: new).start.map { wide.start + $0 - 0.4 } ?? good)
             }
             lock.withLock {
                 doubtful = false
@@ -255,7 +255,7 @@ final class Listener {
         let heard = Task {
             var text = AttributedString()
             for try await result in module.results { text += result.text }
-            let words = text.runs.map { (String(text[$0.range].characters), $0[Confidence.self] ?? 0, $0[Time.self]?.start.seconds ?? 0) }
+            let words = text.runs.map { (String(text[$0.range].characters), $0[Confidence.self] ?? 0, $0[Time.self]?.start.seconds ?? 0, $0[Time.self]?.end.seconds ?? 0) }
             // Đầu đoạn còn dính tiếng cũ thì chỉ chấm từ chỗ tiếng này bắt đầu, miễn là đủ dài để tin.
             let start = spokenStart(words, of: code), enough = sound.reduce(0) { $0 + seconds($1) } - (start ?? 0) > 1.5
             return (trial(text, in: code, from: enough ? start ?? 0 : 0), start)

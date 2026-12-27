@@ -196,12 +196,14 @@ private final class Screen {
 
 @Test func whereTheNewLanguageStarts() {
     // Bộ nghe tiếng Anh chép bừa đuôi câu tiếng Nhật, rồi mới tới câu tiếng Anh.
-    let english = [("kind ", 0.3, 0.0), ("of ", 0.6, 0.4), ("hold ", 0.2, 0.6), ("this. ", 0.3, 0.9), ("Good ", 0.52, 1.4), ("morning, ", 0.53, 1.6), ("everyone.", 0.82, 2.0)]
+    let english = [("kind ", 0.3, 0.0, 0.4), ("of ", 0.6, 0.4, 0.6), ("hold ", 0.2, 0.6, 0.9), ("this. ", 0.3, 0.9, 1.4), ("Good ", 0.52, 1.4, 1.6),
+                   ("morning, ", 0.53, 1.6, 2.0), ("everyone.", 0.82, 2.0, 2.5)]
     #expect(spokenStart(english, of: "en-US") == 1.4)
-    let japanese = [("グッドモーニング", 0.8, 0.0), ("Everyone", 0.7, 0.9), ("今日", 0.95, 1.8), ("は", 0.95, 2.1), ("街", 0.9, 2.2), ("の", 0.95, 2.4)]
+    let japanese = [("グッドモーニング", 0.8, 0.0, 0.9), ("Everyone", 0.7, 0.9, 1.8), ("今日", 0.95, 1.8, 2.1), ("は", 0.95, 2.1, 2.2), ("街", 0.9, 2.2, 2.4)]
     #expect(spokenStart(japanese, of: "ja-JP") == 1.8)
-    #expect(spokenStart([("arso", 0.3, 3.6), ("犬鳴", 0.9, 4.0), ("トンネル", 0.9, 4.4), ("って", 0.9, 4.9)], of: "ja-JP") == 4.0)
-    #expect(spokenStart([("Oh, ", 0.3, 0.0), ("hey.", 0.1, 0.5)], of: "en-US") == nil)
+    #expect(spokenStart([("arso", 0.3, 3.6, 4.0), ("トンネル", 0.9, 4.0, 4.5), ("って", 0.9, 4.5, 4.9)], of: "ja-JP") == 4.0)
+    #expect(spokenStart([("She ", 0.9, 1.9, 5.0), ("is ", 0.9, 5.0, 5.2)], of: "en-US") == 4.4)  // "She" bị kéo dài về trước
+    #expect(spokenStart([("Oh, ", 0.3, 0.0, 0.5), ("hey.", 0.1, 0.5, 0.9)], of: "en-US") == nil)
 }
 
 @Test func titleLitByTheVideo() {
