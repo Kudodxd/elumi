@@ -39,6 +39,7 @@ struct ContentView: View {
             covering = size.width > screen * 0.9
         }
         .onChange(of: picking || showRegion) { _, open in model.pip.hide(open) }
+        .onChange(of: model.running) { Task { await checkPacks() } }  // gói có thể đã được tải ở nơi khác
         .sheet(isPresented: $picking) {
             AreaPicker(picture: model.picture(covering: covering)?.picture, area: $model.area)
         }
