@@ -101,7 +101,7 @@ final class Reader {
                         let (w, h) = (Double(image.width), Double(image.height))
                         let lines = try ocr.read(image, style: &style, keep: { b in
                             wanted != nil || finder.maybeSubtitle(Box(b.x0 / w, top + b.y0 / h * (1 - top), b.x1 / w, top + b.y1 / h * (1 - top)))
-                        })
+                        }).filter { !isStray($0.text) }
                         (seen, text) = (now, linesToText(lines))
                         sure = looksComplete(text) && lines.allSatisfy { $0.score >= 0.95 }
                         clear = lines.contains { $0.score >= 0.9 && $0.text.count > 1 && $0.box.x1 - $0.box.x0 > 1.5 * $0.box.height }

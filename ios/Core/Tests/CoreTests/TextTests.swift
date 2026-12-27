@@ -17,6 +17,11 @@ private func boxes(_ value: Any) -> [Box] {
     for pair in samples["normalize"] as! [[String]] { #expect(normalize(pair[0]) == pair[1]) }
 }
 
+@Test func strayLines() {
+    for text in ["13:25", "20 120/80 (93) 36.5 c", "X", "1", "一", "…"] { #expect(isStray(text), "\(text)") }
+    for text in ["好", "走！", "OK", "13年", "No", "你 1"] { #expect(!isStray(text), "\(text)") }
+}
+
 @Test func joining() {
     for case let pair as [Any] in samples["join"]! { #expect(joinText(pair[0] as! [String]) == pair[1] as! String) }
 }

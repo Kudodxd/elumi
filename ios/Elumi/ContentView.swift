@@ -132,7 +132,7 @@ struct ContentView: View {
                     Button("Số đo") { showJournal = true }
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered).lineLimit(1).minimumScaleFactor(0.7)
         }
         .foregroundStyle(.white)
         .tint(.white)

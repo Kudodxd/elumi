@@ -18,6 +18,7 @@ final class Listener {
     private var recent = Recent<AVAudioPCMBuffer>()  // để đoán ngôn ngữ
     private var order = Listener.languages.map(\.0)   // thứ tự nghe thử, tiếng vừa gặp đứng trước
     private var good = 0.0, doubtful = false          // giây cuối cùng còn chắc là đúng tiếng; kết quả mới nhất có đáng ngờ không
+    private var sure = false                          // lượt nghe này đã có kết quả đáng tin chưa
     private var sentences = Sentences(), draft = "", last = ContinuousClock.now
     private var task: Task<Void, Never>?
 
@@ -64,18 +65,13 @@ final class Listener {
     private func run(_ onHeard: @escaping (Heard) -> Void, _ onNote: @escaping (String) -> Void) async throws {
         guard code.isEmpty else { return _ = try await listen(code, 0, onHeard, onNote) }
         guard SpeechTranscriber.isAvailable else { throw Trouble("iPad này chưa tự nhận ra tiếng được, hãy chọn sẵn một tiếng.") }
-        onNote("đang nghe để nhận ra tiếng…")
-        var found: String?, mark = 0.0  // mark: bộ nghe mới nghe lại từ giây này
+        // Nghe ngay bằng tiếng của lần trước, khỏi chờ đoán xong mới có chữ. Sai tiếng thì change sẽ đổi và nghe lại từ đầu.
+        var known = UserDefaults.standard.string(forKey: "heard") ?? order[0], mark = 0.0  // mark: bộ nghe mới nghe lại từ giây này
         while true {
-            if let known = found {
-                onNote("đã nhận ra: tiếng \(Self.languages.first { $0.0 == known }!.1)")
-                order = [known] + order.filter { $0 != known }
-                if let new = try await listen(known, mark, onHeard, onNote) { (found, mark) = new }
-            } else {
-                try await Task.sleep(for: .milliseconds(500))
-                let (sound, long) = lock.withLock { (recent.last(6), recent.heard > 3) }
-                if long { found = try await guess(sound) }
-            }
+            order = [known] + order.filter { $0 != known }
+            guard let new = try await listen(known, mark, onHeard, onNote) else { return }
+            (known, mark) = new
+            UserDefaults.standard.set(known, forKey: "heard")
         }
     }
 
@@ -91,7 +87,7 @@ final class Listener {
 
     /// Chờ tới khi video đổi sang tiếng khác, trả về tiếng mới và giây cuối cùng còn chắc là tiếng cũ.
     private func change(from code: String) async throws -> (String, Double) {
-        var checked = 0.0
+        var checked = lock.withLock { recent.heard }
         while true {
             try await Task.sleep(for: .milliseconds(500))
             let (now, good, patience, unsure) = lock.withLock { (recent.heard, self.good, doubtful ? 3.0 : 6, recent.since(self.good)) }
@@ -132,28 +128,32 @@ final class Listener {
         try await analyzer.start(inputSequence: stream)
         try lock.withLock {
             (self.converter, self.input, sentences, draft, fed) = (converter, input, Sentences(), "", 0)
-            (good, doubtful) = (recent.heard, false)
+            (good, doubtful, sure) = (mark, false, !code.isEmpty)
             for buffer in recent.since(mark) {
                 fed += Self.seconds(buffer)
                 try converter.convert(buffer, at: nil).forEach { input.yield($0) }
             }
         }
         onNote("đang nghe")
+        // Chưa có kết quả nào đáng tin thì có thể là sai tiếng, chữ chép ra vô nghĩa: khoan hiện.
+        let tell: (Heard) -> Void = { [self] in if lock.withLock({ sure }) { onHeard($0) } }
 
         let new = try await withThrowingTaskGroup(of: (String, Double)?.self) { group in
             if code.isEmpty { group.addTask { [self] in try await change(from: language) } }
             group.addTask { [self] in
                 for try await (rich, final, end) in results {
                     let text = String(rich.characters), tail = Self.trial(rich, in: language, from: end - 3)
-                    let (heard, delay) = lock.withLock {
+                    let (heard, delay, first) = lock.withLock {
                         last = .now
+                        let first = !sure && tail.score >= 0.7 ? recent.heard : nil
                         if final || tail.sure > 0 { doubtful = tail.score < 0.7 }  // kết quả chưa chốt có thể không kèm độ tin cậy
-                        if tail.score >= 0.7 { good = max(good, recent.heard - max(0, fed - end)) }
+                        if tail.score >= 0.7 { (good, sure) = (max(good, recent.heard - max(0, fed - end)), true) }
                         draft = final ? "" : text
                         let new = final ? sentences.finish(text, goesOn: true) : sentences.grow(text)
-                        return (Heard(closed: new.closed, live: new.live, settled: sentences.settled), fed - end)
+                        return (Heard(closed: new.closed, live: new.live, settled: sentences.settled), fed - end, first)
                     }
-                    onHeard(heard)
+                    if let first { onNote(String(format: "đã nhận ra: tiếng %@, sau %.1f giây có tiếng", Self.languages.first { $0.0 == language }!.1, first)) }
+                    tell(heard)
                     if final { onNote(String(format: "nghe xong, chậm %.2f giây: %@", delay, text)) }
                 }
                 return nil
@@ -169,7 +169,7 @@ final class Listener {
                             try await analyzer.finalize(through: nil)
                         } else if open {
                             let closed = lock.withLock { sentences.finish("", goesOn: false).closed }
-                            onHeard(Heard(closed: closed))
+                            tell(Heard(closed: closed))
                         }
                     }
                     if ContinuousClock.now - reported > .seconds(5) {
@@ -183,7 +183,7 @@ final class Listener {
             return try await group.next()!
         }
         let rest = lock.withLock { sentences.finish("", goesOn: false).closed }  // câu còn dở của tiếng cũ
-        if !rest.isEmpty { onHeard(Heard(closed: rest)) }
+        if !rest.isEmpty { tell(Heard(closed: rest)) }
         await analyzer.cancelAndFinishNow()
         return new
     }

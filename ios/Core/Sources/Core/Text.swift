@@ -105,6 +105,13 @@ public func normalize(_ text: String) -> String {
     String(String.UnicodeScalarView(folded(text).unicodeScalars.filter { isAlnum($0) || $0 == "?" }))
 }
 
+/// Dòng chỉ có số và dấu, hoặc có đúng một chữ Latinh hay một nét ngang: thường là đồng hồ, bảng số hay nét vẽ trong cảnh
+/// phim bị đọc thành chữ.
+public func isStray(_ line: String) -> Bool {
+    let letters = line.filter(\.isLetter)
+    return letters.isEmpty || letters.count == 1 && (letters.first!.isASCII || "一二".contains(letters))
+}
+
 /// Khoá bộ nhớ đệm: chỉ gộp khác biệt về dấu cách, không gộp gì đổi nghĩa.
 public func cacheKey(_ text: String) -> String {
     text.precomposedStringWithCompatibilityMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")

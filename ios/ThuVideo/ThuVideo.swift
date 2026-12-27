@@ -45,6 +45,63 @@ final class ThuVideo: XCTestCase {
         thu(cheDo: "Nghe tiếng", dich: dich, tieng: tieng, video: "https://www.youtube.com/watch?v=yGHchGx0u5A&t=20s", giay: 90)
     }
 
+    /// Bấm thử các nút còn lại sau khi đã đọc phụ đề được một lúc. Không sửa bảng tên và kiểu chữ của Minh.
+    func testCacNut() {
+        continueAfterFailure = true
+        batDauXem(cheDo: "Đọc phụ đề", dich: "Hy-MT3 1.8B", video: "https://www.youtube.com/watch?v=YwAcvqFr5y0&t=300s")
+        sleep(30)
+        elumi.activate()
+        XCTAssert(elumi.buttons["Tạm dừng"].waitForExistence(timeout: 10))
+        elumi.buttons["Tạm dừng"].tap()
+        XCTAssert(elumi.buttons["Tiếp tục"].waitForExistence(timeout: 5))
+        chup("tam-dung")
+        elumi.buttons["Tiếp tục"].tap()
+
+        elumi.buttons["Câu đã qua"].tap()
+        XCTAssert(elumi.navigationBars["Các câu đã qua"].waitForExistence(timeout: 5))
+        chup("cau-da-qua")
+        cay("cau-da-qua", elumi)
+        let tu = elumi.links.allElementsBoundByIndex.last { $0.isHittable }
+        XCTAssertNotNil(tu, "không thấy từ nào bấm được")
+        tu?.tap()
+        sleep(8)
+        chup("nghia-cua-tu")
+        cay("nghia-cua-tu", elumi)
+        elumi.swipeDown(velocity: .fast)
+        sleep(1)
+        if elumi.navigationBars["Các câu đã qua"].exists { elumi.navigationBars["Các câu đã qua"].swipeDown(velocity: .fast) }
+        sleep(1)
+
+        elumi.buttons["Thêm"].tap()
+        elumi.buttons["Dịch một vùng màn hình"].tap()
+        XCTAssert(elumi.buttons["Dịch"].waitForExistence(timeout: 5))
+        let cho = elumi.windows.firstMatch
+        cho.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.40))
+            .press(forDuration: 0.2, thenDragTo: cho.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.60)))
+        chup("chon-vung-dich")
+        elumi.buttons["Dịch"].tap()
+        let xong = elumi.staticTexts["Bản dịch"].waitForExistence(timeout: 40)
+        chup("dich-vung")
+        XCTAssert(xong, "chưa dịch được vùng nào")
+        elumi.buttons["Xong"].tap()
+        sleep(1)
+
+        elumi.buttons["Kiểu chữ"].tap()
+        sleep(1)
+        chup("kieu-chu")
+        elumi.navigationBars.firstMatch.swipeDown(velocity: .fast)
+        sleep(1)
+        elumi.buttons["Thêm"].tap()
+        elumi.buttons["Bảng tên"].tap()
+        sleep(1)
+        chup("bang-ten")
+        elumi.navigationBars.firstMatch.swipeDown(velocity: .fast)
+        sleep(1)
+        elumi.buttons["Dừng"].tap()
+        sleep(1)
+        chup("da-dung")
+    }
+
     /// Xoay iPad khi Elumi hiện rồi khi Elumi ở nền, để xem khung hình ghi được có đúng hướng không.
     func testHuong() {
         let cu = XCUIDevice.shared.orientation
@@ -81,7 +138,8 @@ final class ThuVideo: XCTestCase {
         chup("mo")
     }
 
-    private func thu(cheDo: String, dich: String, tieng: String = "", video: String, giay: Int) {
+    /// Tới lúc video đang chạy trong Brave, Elumi ở nền.
+    private func batDauXem(cheDo: String, dich: String, tieng: String = "", video: String) {
         XCTAssertEqual(AVAudioSession.sharedInstance().outputVolume, 0, "loa còn tiếng, không mở video")
         addTeardownBlock { @MainActor [self] in
             elumi.activate()
@@ -103,6 +161,10 @@ final class ThuVideo: XCTestCase {
         sleep(8)
         if cheDo == "Nghe tiếng" { cham(95, 198) }  // YouTube trong Brave tự chạy nhưng tắt tiếng
         chup("video-0s")
+    }
+
+    private func thu(cheDo: String, dich: String, tieng: String = "", video: String, giay: Int) {
+        batDauXem(cheDo: cheDo, dich: dich, tieng: tieng, video: video)
         batDau = Date()
         for i in 1...giay / 10 {
             Thread.sleep(until: batDau.addingTimeInterval(Double(i) * 10))
