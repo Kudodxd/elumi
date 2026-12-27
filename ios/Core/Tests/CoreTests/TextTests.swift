@@ -196,7 +196,7 @@ private final class Screen {
 
 @Test func whereTheNewLanguageStarts() {
     // Bộ nghe tiếng Anh chép bừa đuôi câu tiếng Nhật, rồi mới tới câu tiếng Anh.
-    let english = [("kind ", 0.5, 0.0), ("of ", 0.8, 0.4), ("hold ", 0.2, 0.6), ("this. ", 0.4, 0.9), ("Good ", 0.7, 1.4), ("morning, ", 0.9, 1.6), ("everyone.", 0.9, 2.0)]
+    let english = [("kind ", 0.5, 0.0), ("of ", 0.8, 0.4), ("hold ", 0.2, 0.6), ("this. ", 0.4, 0.9), ("Good ", 0.52, 1.4), ("morning, ", 0.53, 1.6), ("everyone.", 0.82, 2.0)]
     #expect(spokenStart(english, of: "en-US") == 1.4)
     let japanese = [("グッドモーニング", 0.8, 0.0), ("Everyone", 0.7, 0.9), ("今日", 0.95, 1.8), ("は", 0.95, 2.1), ("街", 0.9, 2.2), ("の", 0.95, 2.4)]
     #expect(spokenStart(japanese, of: "ja-JP") == 1.8)

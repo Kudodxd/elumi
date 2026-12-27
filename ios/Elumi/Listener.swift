@@ -254,7 +254,10 @@ final class Listener {
             var text = AttributedString()
             for try await result in module.results { text += result.text }
             let words = text.runs.map { (String(text[$0.range].characters), $0[Confidence.self] ?? 0, $0[Time.self]?.start.seconds ?? 0) }
-            return (trial(text, in: code, from: skip), spokenStart(words, of: code) ?? max(0, skip))
+            let start = spokenStart(words, of: code) ?? max(0, skip)
+            // Phần sau skip còn dính tiếng cũ thì chỉ chấm từ chỗ tiếng này bắt đầu, miễn là đủ dài để tin.
+            let enough = sound.reduce(0) { $0 + seconds($1) } - start > 1.5
+            return (trial(text, in: code, from: enough ? max(skip, start) : skip), start)
         }
         _ = try await analyzer.analyzeSequence(AsyncStream { out in
             input.forEach { out.yield($0) }

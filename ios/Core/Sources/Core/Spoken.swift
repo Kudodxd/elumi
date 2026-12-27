@@ -42,7 +42,7 @@ private func isOwn(_ c: Unicode.Scalar, _ code: String) -> Bool {
 public func spokenStart(_ words: [(String, Double, Double)], of code: String) -> Double? {
     var sum = 0.0, best = 0.0, start: Double?
     for (text, sure, from) in words.reversed() {
-        for c in text.unicodeScalars where c.properties.isAlphabetic { sum += (isOwn(c, code) ? sure : 0) - 0.6 }
+        for c in text.unicodeScalars where c.properties.isAlphabetic { sum += (isOwn(c, code) ? sure : 0) - 0.5 }
         if sum > best { (best, start) = (sum, from) }
     }
     return start
