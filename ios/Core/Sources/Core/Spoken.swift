@@ -7,10 +7,10 @@ public struct Trial {
 
     /// Độ tin cậy nhân với phần chữ đúng là chữ của ngôn ngữ đó.
     public var score: Double {
-        var latin = 0.0, han = 0.0, kana = 0.0, hangul = 0.0
+        var latin = 0.0, han = 0.0, kana = 0.0, hangul = 0.0, soft = false  // soft: có hiragana
         for c in text.unicodeScalars where c.properties.isAlphabetic {
             switch c.value {
-            case 0x3041...0x30ff: kana += 1
+            case 0x3041...0x30ff: (kana, soft) = (kana + 1, soft || c.value < 0x30a0)
             case 0x3400...0x9fff: han += 1
             case 0xac00...0xd7a3: hangul += 1
             default: latin += 1
@@ -18,7 +18,8 @@ public struct Trial {
         }
         let own = switch code.prefix(2) {
         case "zh": han
-        case "ja": kana > 0 ? kana + han : 0  // cả câu chỉ có chữ Hán thì là tiếng Trung
+        // Cả câu chỉ có chữ Hán thì là tiếng Trung; chỉ có katakana thì thường là tiếng Anh, như グッドモーニング.
+        case "ja": soft ? kana + han : 0
         case "ko": hangul
         default: latin
         }
@@ -35,7 +36,7 @@ public struct Recent<Sound> {
     public init() {}
 
     public mutating func add(_ sound: Sound, seconds: Double, loud: Bool) {
-        let fresh = loud && still >= 0.3
+        let fresh = loud && still >= 0.2
         still = loud ? 0 : still + seconds
         guard still < 0.5 else { return }
         parts.append((sound, heard, fresh))
@@ -45,10 +46,11 @@ public struct Recent<Sound> {
 
     public func last(_ seconds: Double) -> [Sound] { parts.filter { heard - $0.start <= seconds }.map(\.sound) }
 
-    /// Từ chỗ ngắt hơi đầu tiên kể từ mốc này: người nói tiếng khác thường bắt đầu sau một chỗ ngắt. Không có thì từ đúng mốc.
+    /// Từ chỗ ngắt hơi đầu tiên ngay sau mốc này: người nói tiếng khác thường bắt đầu sau một chỗ ngắt. Không có thì từ đúng mốc,
+    /// chứ không nhảy tới chỗ ngắt ở xa, vì như vậy mất câu đầu của tiếng mới.
     public func since(_ mark: Double) -> [Sound] {
         let after = parts.filter { $0.start >= mark }
-        return after.suffix(from: after.firstIndex { $0.fresh } ?? 0).map(\.sound)
+        return after.suffix(from: after.firstIndex { $0.fresh && $0.start < mark + 1.5 } ?? 0).map(\.sound)
     }
 }
 

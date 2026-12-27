@@ -168,6 +168,7 @@ private final class Screen {
     #expect(guess([(0.14, "Oh, ha yogo, zaimas."), (0.91, "おはようございます。今日は町の歴史についてお話しします。"), (0.75, "おいます今は街のにいてお話しますこの街は 20"), (0.55, "おこ20")]) == "ja-JP")
     #expect(guess([(0.26, "Jian Zhao, Xin Tian woman light hand."), (0, ""), (0.98, "大家早上好 ，今天我们来谈谈。"), (0.68, "天")]) == "zh-CN")
     #expect(guess([(0, ""), (0, ""), (0, ""), (0.94, "여러분 안녕하세요. 오늘은 이 도시의 역사에")]) == "ko-KR")
+    #expect(Trial(code: "ja-JP", text: "グッドモーニング", sure: 1).score == 0)  // tiếng Anh do bộ nghe tiếng Nhật chép
     #expect(guess([(0, ""), (0, ""), (0, ""), (0, "")]) == nil && guess([(0.4, "Hm"), (0, ""), (0, ""), (0, "")]) == nil)
 }
 
@@ -178,7 +179,8 @@ private final class Screen {
     recent.add(-1, seconds: 0.5, loud: false)
     for i in 10..<18 { recent.add(i, seconds: 0.5, loud: true) }
     #expect(recent.heard == 9 && recent.last(2) == [14, 15, 16, 17])  // chỗ im không tính
-    #expect(recent.since(3) == Array(10..<18))   // có chỗ ngắt thì bỏ phần tiếng cũ trước đó
+    #expect(recent.since(4) == Array(10..<18))   // có chỗ ngắt ngay sau mốc thì bỏ phần tiếng cũ trước đó
+    #expect(recent.since(3) == Array(6..<18))    // chỗ ngắt ở xa thì không nhảy tới, kẻo mất câu
     #expect(recent.since(6) == Array(12..<18))   // không có chỗ ngắt nào sau mốc
     #expect(recent.since(0) == Array(0..<18) && recent.since(9).isEmpty)
     for i in 18..<40 { recent.add(i, seconds: 0.5, loud: true) }

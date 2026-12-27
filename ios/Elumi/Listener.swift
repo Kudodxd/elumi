@@ -18,7 +18,7 @@ final class Listener {
     private var recent = Recent<AVAudioPCMBuffer>()  // để đoán ngôn ngữ
     private var order = Listener.languages.map(\.0)   // thứ tự nghe thử, tiếng vừa gặp đứng trước
     private var good = 0.0, doubtful = false          // giây cuối cùng còn chắc là đúng tiếng; kết quả mới nhất có đáng ngờ không
-    private var sure = false                          // lượt nghe này đã có kết quả đáng tin chưa
+    private var sure = true                           // chưa chắc đúng tiếng thì khoan hiện chữ
     private var sentences = Sentences(), draft = "", last = ContinuousClock.now
     private var task: Task<Void, Never>?
 
@@ -63,15 +63,15 @@ final class Listener {
     private static func seconds(_ buffer: AVAudioPCMBuffer) -> Double { Double(buffer.frameLength) / buffer.format.sampleRate }
 
     private func run(_ onHeard: @escaping (Heard) -> Void, _ onNote: @escaping (String) -> Void) async throws {
-        guard code.isEmpty else { return _ = try await listen(code, 0, onHeard, onNote) }
+        guard code.isEmpty else { return _ = try await listen(code, 0, true, onHeard, onNote) }
         guard SpeechTranscriber.isAvailable else { throw Trouble("iPad này chưa tự nhận ra tiếng được, hãy chọn sẵn một tiếng.") }
         // Nghe ngay bằng tiếng của lần trước, khỏi chờ đoán xong mới có chữ. Sai tiếng thì change sẽ đổi và nghe lại từ đầu.
-        var known = UserDefaults.standard.string(forKey: "heard") ?? order[0], mark = 0.0  // mark: bộ nghe mới nghe lại từ giây này
+        let before = UserDefaults.standard.string(forKey: "heard")
+        var known = before ?? order[0], mark = 0.0, sure = before != nil  // mark: bộ nghe mới nghe lại từ giây này
         while true {
             order = [known] + order.filter { $0 != known }
-            guard let new = try await listen(known, mark, onHeard, onNote) else { return }
-            (known, mark) = new
-            UserDefaults.standard.set(known, forKey: "heard")
+            guard let new = try await listen(known, mark, sure, onHeard, onNote) else { return }
+            (known, mark, sure) = (new.0, new.1, true)
         }
     }
 
@@ -90,18 +90,18 @@ final class Listener {
         var checked = lock.withLock { recent.heard }
         while true {
             try await Task.sleep(for: .milliseconds(500))
-            let (now, good, patience, unsure) = lock.withLock { (recent.heard, self.good, doubtful ? 3.0 : 6, recent.since(self.good)) }
-            // Không có kết quả nào cũng là đáng ngờ, nhưng chờ lâu hơn vì có thể chỉ là máy đang chậm.
+            let (now, good, patience, unsure) = lock.withLock { (recent.heard, self.good, doubtful ? 3.0 : 4, recent.since(self.good)) }
             guard now - max(good, checked) > patience else { continue }
             checked = now
             guard let new = try await guess(unsure) else { continue }
             if new != code { return (new, good) }
-            lock.withLock { self.good = max(self.good, now) }
+            lock.withLock { (self.good, sure) = (max(self.good, now - 3), true) }  // vài giây cuối có thể đã là tiếng mới
         }
     }
 
     /// Nghe bằng một ngôn ngữ, bắt đầu từ giây `mark`. Trả về kết quả của change nếu video đổi tiếng.
-    private func listen(_ language: String, _ mark: Double, _ onHeard: @escaping (Heard) -> Void, _ onNote: @escaping (String) -> Void) async throws -> (String, Double)? {
+    /// sure: tin được là đúng tiếng, chữ ra tới đâu hiện tới đó.
+    private func listen(_ language: String, _ mark: Double, _ sure: Bool, _ onHeard: @escaping (Heard) -> Void, _ onNote: @escaping (String) -> Void) async throws -> (String, Double)? {
         let locale = Locale(identifier: language)
         let module: any SpeechModule, results: AsyncThrowingStream<(AttributedString, Bool, Double), any Error>
         if SpeechTranscriber.isAvailable, let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
@@ -128,31 +128,41 @@ final class Listener {
         try await analyzer.start(inputSequence: stream)
         try lock.withLock {
             (self.converter, self.input, sentences, draft, fed) = (converter, input, Sentences(), "", 0)
-            (good, doubtful, sure) = (mark, false, !code.isEmpty)
+            (good, doubtful, self.sure) = (mark, false, sure)
             for buffer in recent.since(mark) {
                 fed += Self.seconds(buffer)
                 try converter.convert(buffer, at: nil).forEach { input.yield($0) }
             }
         }
         onNote("đang nghe")
-        // Chưa có kết quả nào đáng tin thì có thể là sai tiếng, chữ chép ra vô nghĩa: khoan hiện.
-        let tell: (Heard) -> Void = { [self] in if lock.withLock({ sure }) { onHeard($0) } }
+        let tell: (Heard) -> Void = { [self] in if lock.withLock({ self.sure }) { onHeard($0) } }
 
         let new = try await withThrowingTaskGroup(of: (String, Double)?.self) { group in
             if code.isEmpty { group.addTask { [self] in try await change(from: language) } }
             group.addTask { [self] in
+                var named = !code.isEmpty
                 for try await (rich, final, end) in results {
-                    let text = String(rich.characters), tail = Self.trial(rich, in: language, from: end - 3)
+                    let text = String(rich.characters), score = code.isEmpty ? Self.score(rich, end, final, in: language) : nil
                     let (heard, delay, first) = lock.withLock {
                         last = .now
-                        let first = !sure && tail.score >= 0.7 ? recent.heard : nil
-                        if final || tail.sure > 0 { doubtful = tail.score < 0.7 }  // kết quả chưa chốt có thể không kèm độ tin cậy
-                        if tail.score >= 0.7 { (good, sure) = (max(good, recent.heard - max(0, fed - end)), true) }
+                        let first = !named && (score ?? 0) >= 0.7 ? recent.heard : nil
+                        if let score {
+                            doubtful = score < 0.7
+                            // Kết quả chưa chốt luôn ghi là hết ở giây mới nhất, dù chữ mới tới đoạn trước đó: lùi lại 2 giây,
+                            // và chữ không dài thêm thì không tính.
+                            if final ? !doubtful : score >= 0.9 && text != draft {
+                                (good, self.sure) = (max(good, recent.heard - (final ? max(0, fed - end) : 2)), true)
+                            } else if doubtful && good == mark { self.sure = false }
+                        }
                         draft = final ? "" : text
                         let new = final ? sentences.finish(text, goesOn: true) : sentences.grow(text)
                         return (Heard(closed: new.closed, live: new.live, settled: sentences.settled), fed - end, first)
                     }
-                    if let first { onNote(String(format: "đã nhận ra: tiếng %@, sau %.1f giây có tiếng", Self.languages.first { $0.0 == language }!.1, first)) }
+                    if let first {
+                        named = true
+                        UserDefaults.standard.set(language, forKey: "heard")
+                        onNote(String(format: "đã nhận ra: tiếng %@, sau %.1f giây có tiếng", Self.languages.first { $0.0 == language }!.1, first))
+                    }
                     tell(heard)
                     if final { onNote(String(format: "nghe xong, chậm %.2f giây: %@", delay, text)) }
                 }
@@ -183,9 +193,17 @@ final class Listener {
             return try await group.next()!
         }
         let rest = lock.withLock { sentences.finish("", goesOn: false).closed }  // câu còn dở của tiếng cũ
-        if !rest.isEmpty { tell(Heard(closed: rest)) }
+        if !rest.isEmpty, new?.1 != mark { tell(Heard(closed: rest)) }  // chưa lúc nào đúng tiếng thì bỏ, lượt sau nghe lại từ mark
         await analyzer.cancelAndFinishNow()
         return new
+    }
+
+    /// Khúc cuối của kết quả có đúng là tiếng đó không, 0…1. Kết quả chưa chốt không kèm độ tin cậy, nên chỉ xem được có đúng
+    /// loại chữ không; với tiếng Anh thì không biết gì (nil), vì nghe bừa cũng ra chữ Latinh.
+    private static func score(_ text: AttributedString, _ end: Double, _ final: Bool, in code: String) -> Double? {
+        if final { return trial(text, in: code, from: end - 3).score }
+        let last = String(text.characters.suffix(20))
+        return code.hasPrefix("en") || last.isEmpty ? nil : Trial(code: code, text: last, sure: 1).score
     }
 
     /// Phần chữ nói sau giây start. sure: độ tin cậy trung bình 0…1 tính theo số chữ.
