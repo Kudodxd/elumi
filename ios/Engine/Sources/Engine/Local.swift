@@ -41,7 +41,7 @@ public final class LocalModel {
     /// Chỉ chạy bằng CPU: iOS chặn card đồ hoạ khi app ở nền, mà xem video thì app luôn ở nền. Đo trên iPad Air 4,
     /// card đồ hoạ cũng không viết nhanh hơn CPU 4 luồng (18 so với 19 từ/giây), lại mất 21 giây để mở.
     /// Model ở dạng file ánh xạ: thiếu RAM thì hệ thống bỏ bớt trang rồi đọc lại từ đĩa. Chép hẳn 600 MB vào RAM thì
-    /// cả iPad thiếu RAM và mọi thứ cùng chậm: lúc đang nghe, đa số câu mất 1 đến 2 giây tăng lên 4 đến 15 giây.
+    /// cả iPad thiếu RAM và mọi thứ cùng chậm: đo một lần lúc đang nghe, đa số câu từ 1–2 giây thành 2–15 giây.
     public init(path: String, threads: Int = 4) throws {
         llama_log_set({ _, _, _ in }, nil)
         llama_backend_init()
