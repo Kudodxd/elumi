@@ -79,29 +79,29 @@ final class Listener {
     }
 
     /// Mỗi lần nghe thử phải mở thêm một bộ nghe trong RAM, nên gặp tiếng nào rất rõ thì thôi.
-    /// Chỉ chấm phần sau giây skip của đoạn tiếng. Trả về tiếng đó và giây mà nó bắt đầu trong đoạn.
-    private func guess(_ sound: [AVAudioPCMBuffer], skip: Double) async throws -> (code: String, start: Double)? {
-        var trials: [Trial] = [], starts: [String: Double] = [:]
+    private func guess(_ sound: [AVAudioPCMBuffer]) async throws -> String? {
+        var trials: [Trial] = []
         for code in order {
-            let (trial, start) = try await Self.hear(sound, in: code, skip: skip)
-            trials.append(trial)
-            starts[code] = start
-            if trial.score >= 0.8 { return (code, start) }
+            trials.append(try await Self.hear(sound, in: code).trial)
+            if trials.last!.score >= 0.8 { return code }
         }
-        return spokenLanguage(trials).map { ($0, starts[$0]!) }
+        return spokenLanguage(trials)
     }
 
     /// Chờ tới khi video đổi sang tiếng khác, trả về tiếng mới và giây mà nó bắt đầu.
-    private func change(from code: String) async throws -> (String, Double) {
+    private func change(from code: String, _ mark: Double) async throws -> (String, Double) {
         var checked = lock.withLock { recent.heard }
         while true {
             try await Task.sleep(for: .milliseconds(500))
-            // Mốc good chỉ gần đúng, có khi đã lấn vài giây sang tiếng mới, nên nghe thử từ trước đó 4 giây.
-            let (now, good, patience, unsure) = lock.withLock { (recent.heard, self.good, doubtful ? 3.0 : 4, recent.since(self.good - 4)) }
+            let (now, good, patience, unsure) = lock.withLock { (recent.heard, self.good, doubtful ? 2.5 : 4, recent.since(self.good)) }
             guard now - max(good, checked) > patience else { continue }
             checked = now
-            let new = try await guess(unsure.sounds, skip: good - unsure.start)
-            if let new, new.code != code { return (new.code, unsure.start + new.start - 0.2) }
+            let new = try await guess(unsure.sounds)
+            if let new, new != code {
+                // Mốc good chỉ gần đúng, có khi đã lấn vài giây sang tiếng mới, nên tìm chỗ bắt đầu từ trước đó 4 giây.
+                let wide = lock.withLock { recent.since(max(mark, good - 4)) }
+                return (new, try await Self.hear(wide.sounds, in: new).start.map { wide.start + $0 - 0.2 } ?? good)
+            }
             lock.withLock {
                 doubtful = false
                 if new != nil { self.good = max(self.good, now) }
@@ -146,17 +146,19 @@ final class Listener {
         onNote("đang nghe")
 
         let new = try await withThrowingTaskGroup(of: (String, Double)?.self) { group in
-            if code.isEmpty { group.addTask { [self] in try await change(from: language) } }
+            if code.isEmpty { group.addTask { [self] in try await change(from: language, mark) } }
             group.addTask { [self] in
                 var named = !code.isEmpty
                 for try await (rich, final, end) in results {
-                    let text = String(rich.characters), score = code.isEmpty ? Self.score(rich, end, final, in: language) : nil
+                    let said = String(rich.characters), score = code.isEmpty ? Self.score(rich, end, final, in: language) : nil
+                    let text = final && isStray(said) ? "" : said  // có khi chỉ chốt ra ",...."
                     let (heard, delay, proof, first, sound) = lock.withLock {
                         last = .now
                         // Kết quả chưa chốt luôn ghi là hết ở giây mới nhất, dù chữ mới tới đoạn trước đó: lùi lại 2 giây,
                         // và chữ không dài thêm thì không tính.
                         let proof = final ? (score ?? 0) >= 0.7 : (score ?? 0) >= 0.9 && text != draft
-                        if let score { doubtful = score < 0.7 }
+                        // Đo trên video thật: câu tiếng Anh thật nhưng ngắn chỉ được 0,44–0,68, câu chép bừa tiếng khác 0–0,38.
+                        if let score { doubtful = score < (final ? 0.42 : 0.7) }
                         if proof { good = max(good, recent.heard - (final ? max(0, fed - end) : 2)) }
                         draft = final ? "" : text
                         let new = final ? sentences.finish(text, goesOn: true) : sentences.grow(text), closed = close(new.closed)
@@ -174,7 +176,7 @@ final class Listener {
                         onNote(String(format: "đã nhận ra: tiếng %@, sau %.1f giây có tiếng", Self.languages.first { $0.0 == language }!.1, sound))
                     }
                     if !heard.closed.isEmpty || !heard.live.isEmpty { onHeard(heard) }
-                    if final { onNote(String(format: "nghe xong, chậm %.2f giây, tin %.2f: %@", delay, score ?? 1, text)) }
+                    if final { onNote(String(format: "nghe xong, chậm %.2f giây, tin %.2f: %@", delay, score ?? 1, said)) }
                 }
                 return nil
             }
@@ -242,9 +244,9 @@ final class Listener {
         return Trial(code: code, text: plain, sure: plain.isEmpty ? 0 : sum / Double(plain.count))
     }
 
-    /// Nghe thử một đoạn tiếng bằng một ngôn ngữ: chấm phần sau giây skip, và tìm giây mà ngôn ngữ đó bắt đầu.
-    static func hear(_ sound: [AVAudioPCMBuffer], in code: String, skip: Double = 0) async throws -> (trial: Trial, start: Double) {
-        guard let known = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) else { return (Trial(code: code, text: "", sure: 0), 0) }
+    /// Nghe thử một đoạn tiếng bằng một ngôn ngữ, và tìm giây mà ngôn ngữ đó bắt đầu trong đoạn.
+    static func hear(_ sound: [AVAudioPCMBuffer], in code: String) async throws -> (trial: Trial, start: Double?) {
+        guard let known = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) else { return (Trial(code: code, text: "", sure: 0), nil) }
         let module = SpeechTranscriber(locale: known, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence, .audioTimeRange])
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await request.downloadAndInstall() }
         let converter = try await AnalyzerInputConverter.converter(compatibleWith: [module])
@@ -254,10 +256,9 @@ final class Listener {
             var text = AttributedString()
             for try await result in module.results { text += result.text }
             let words = text.runs.map { (String(text[$0.range].characters), $0[Confidence.self] ?? 0, $0[Time.self]?.start.seconds ?? 0) }
-            let start = spokenStart(words, of: code) ?? max(0, skip)
-            // Phần sau skip còn dính tiếng cũ thì chỉ chấm từ chỗ tiếng này bắt đầu, miễn là đủ dài để tin.
-            let enough = sound.reduce(0) { $0 + seconds($1) } - start > 1.5
-            return (trial(text, in: code, from: enough ? max(skip, start) : skip), start)
+            // Đầu đoạn còn dính tiếng cũ thì chỉ chấm từ chỗ tiếng này bắt đầu, miễn là đủ dài để tin.
+            let start = spokenStart(words, of: code), enough = sound.reduce(0) { $0 + seconds($1) } - (start ?? 0) > 1.5
+            return (trial(text, in: code, from: enough ? start ?? 0 : 0), start)
         }
         _ = try await analyzer.analyzeSequence(AsyncStream { out in
             input.forEach { out.yield($0) }

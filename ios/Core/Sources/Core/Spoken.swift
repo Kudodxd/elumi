@@ -27,11 +27,11 @@ public struct Trial {
     }
 }
 
-/// Chữ chỉ ngôn ngữ đó mới có. Bộ nghe tiếng Nhật chép tiếng Anh thành katakana, nên katakana không tính.
-private func isOwn(_ c: Unicode.Scalar, _ code: String) -> Bool {
+/// Có phải chữ của ngôn ngữ đó không. nil: katakana, vì bộ nghe tiếng Nhật cũng chép tiếng Anh thành katakana.
+private func isOwn(_ c: Unicode.Scalar, _ code: String) -> Bool? {
     switch code.prefix(2) {
     case "zh": 0x3400...0x9fff ~= c.value
-    case "ja": 0x3400...0x9fff ~= c.value || 0x3041...0x309f ~= c.value
+    case "ja": 0x30a0...0x30ff ~= c.value ? nil : 0x3400...0x9fff ~= c.value || 0x3041...0x309f ~= c.value
     case "ko": 0xac00...0xd7a3 ~= c.value
     default: true
     }
@@ -42,7 +42,7 @@ private func isOwn(_ c: Unicode.Scalar, _ code: String) -> Bool {
 public func spokenStart(_ words: [(String, Double, Double)], of code: String) -> Double? {
     var sum = 0.0, best = 0.0, start: Double?
     for (text, sure, from) in words.reversed() {
-        for c in text.unicodeScalars where c.properties.isAlphabetic { sum += (isOwn(c, code) ? sure : 0) - 0.4 }
+        for c in text.unicodeScalars where c.properties.isAlphabetic { sum += isOwn(c, code).map { ($0 ? sure : 0) - 0.4 } ?? 0 }
         if sum > best { (best, start) = (sum, from) }
     }
     return start
@@ -50,7 +50,7 @@ public func spokenStart(_ words: [(String, Double, Double)], of code: String) ->
 
 /// Bỏ phần đuôi không phải chữ của ngôn ngữ đó: lúc video đổi tiếng, bộ nghe cũ còn chép bừa vài chữ của tiếng mới.
 public func ownPart(_ text: String, of code: String) -> String {
-    guard let end = text.unicodeScalars.lastIndex(where: { isOwn($0, code) }) else { return "" }
+    guard let end = text.unicodeScalars.lastIndex(where: { isOwn($0, code) == true }) else { return "" }
     return String(text[...end]) + text[text.index(after: end)...].prefix { "。！？.!?".contains($0) }
 }
 

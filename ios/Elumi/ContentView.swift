@@ -38,6 +38,7 @@ struct ContentView: View {
             let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.width }.first ?? 0
             covering = size.width > screen * 0.9
         }
+        .onChange(of: picking || showRegion) { _, open in model.pip.hide(open) }
         .sheet(isPresented: $picking) {
             AreaPicker(picture: model.picture(covering: covering)?.picture, area: $model.area)
         }

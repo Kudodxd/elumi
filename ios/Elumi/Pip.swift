@@ -15,7 +15,7 @@ final class Pip: NSObject, AVPictureInPictureControllerDelegate {
     private let floating = Floating()
     private var controller: AVPictureInPictureController?
     private let note: (String) -> Void
-    private var shown = (top: "", main: "")
+    private var shown = (top: "", main: ""), returns = false
     var look: Look { didSet { show(top: shown.top, main: shown.main) } }
 
     init(look: Look, note: @escaping (String) -> Void) {
@@ -55,6 +55,15 @@ final class Pip: NSObject, AVPictureInPictureControllerDelegate {
     func toggle() {
         guard let controller else { return }
         if controller.isPictureInPictureActive { controller.stopPictureInPicture() } else { controller.startPictureInPicture() }
+    }
+
+    /// Cất cửa sổ nổi trong lúc chọn vùng, kẻo nó đè lên ảnh; xong thì mở lại nếu trước đó đang mở.
+    func hide(_ on: Bool) {
+        guard let controller else { return }
+        if on {
+            returns = controller.isPictureInPictureActive
+            if returns { controller.stopPictureInPicture() }
+        } else if returns { controller.startPictureInPicture() }
     }
 
     /// top: chữ gốc, một dòng. main: bản dịch, dài quá thì chữ tự nhỏ lại cho vừa.

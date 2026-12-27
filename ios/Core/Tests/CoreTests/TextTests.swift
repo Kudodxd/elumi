@@ -200,6 +200,7 @@ private final class Screen {
     #expect(spokenStart(english, of: "en-US") == 1.4)
     let japanese = [("グッドモーニング", 0.8, 0.0), ("Everyone", 0.7, 0.9), ("今日", 0.95, 1.8), ("は", 0.95, 2.1), ("街", 0.9, 2.2), ("の", 0.95, 2.4)]
     #expect(spokenStart(japanese, of: "ja-JP") == 1.8)
+    #expect(spokenStart([("arso", 0.3, 3.6), ("犬鳴", 0.9, 4.0), ("トンネル", 0.9, 4.4), ("って", 0.9, 4.9)], of: "ja-JP") == 4.0)
     #expect(spokenStart([("Oh, ", 0.3, 0.0), ("hey.", 0.1, 0.5)], of: "en-US") == nil)
 }
 
