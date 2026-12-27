@@ -40,12 +40,14 @@ public final class LocalModel {
 
     /// Chỉ chạy bằng CPU: iOS chặn card đồ hoạ khi app ở nền, mà xem video thì app luôn ở nền. Đo trên iPad Air 4,
     /// card đồ hoạ cũng không viết nhanh hơn CPU 4 luồng (18 so với 19 từ/giây), lại mất 21 giây để mở.
-    public init(path: String, threads: Int = 2) throws {
+    /// Mỗi từ viết ra phải đọc hết model. Để model ở dạng file ánh xạ (mapped) thì khi thiếu RAM hệ thống bỏ nó ra
+    /// trước tiên rồi lại đọc từ đĩa, nên ở đây chép hẳn vào RAM.
+    public init(path: String, threads: Int = 4, mapped: Bool = false) throws {
         llama_log_set({ _, _, _ in }, nil)
         llama_backend_init()
         var settings = llama_model_default_params()
         settings.n_gpu_layers = 0
-        settings.load_mode = LLAMA_LOAD_MODE_MMAP
+        settings.load_mode = mapped ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE
         var none: [ggml_backend_dev_t?] = [nil]  // danh sách thiết bị rỗng: không đụng tới card đồ hoạ
         let opened = none.withUnsafeMutableBufferPointer { list in
             settings.devices = list.baseAddress
@@ -94,9 +96,11 @@ public final class LocalModel {
     /// Bản dịch bắt đầu bằng begin, tức phần đã hiện của câu đang nói. nil nếu bị stop() ngắt giữa chừng.
     /// Không gửi kèm các câu trước như bản Mac: iPad Air 4 chỉ đọc được khoảng 28 từ/giây, nên ba câu kèm theo
     /// làm chậm thêm hơn một giây.
-    public func translate(_ text: String, names: [(String, String)] = [], begin: String = "", stop: () -> Bool = { false }) throws -> String? {
+    /// grow nhận phần đã viết sau mỗi từ.
+    public func translate(_ text: String, names: [(String, String)] = [], begin: String = "", stop: () -> Bool = { false },
+                          grow: (String) -> Void = { _ in }) throws -> String? {
         guard text.contains(where: \.isLetter) else { return text }  // chỉ có số và dấu: giữ nguyên
-        guard let result = try ask(buildPrompt(text, names: names), begin: begin, stop: stop) else { return nil }
+        guard let result = try ask(buildPrompt(text, names: names), begin: begin, stop: stop, grow: grow) else { return nil }
         if result.isEmpty { throw ModelError(description: "Model trên máy không trả về bản dịch.") }
         return result
     }
@@ -124,7 +128,7 @@ public final class LocalModel {
         guard llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) == 0 else { throw ModelError(description: "Model dịch bị ngắt.") }
     }
 
-    private func ask(_ prompt: String, begin: String = "", stop: () -> Bool = { false }) throws -> String? {
+    private func ask(_ prompt: String, begin: String = "", stop: () -> Bool = { false }, grow: (String) -> Void = { _ in }) throws -> String? {
         let vocab = llama_model_get_vocab(model)
         let input = tokens("<｜hy_begin▁of▁sentence｜><｜hy_User｜>\(prompt)<｜hy_Assistant｜>") + tokens(begin)
         guard input.count < size - 64 else { throw ModelError(description: "Câu quá dài.") }
@@ -153,12 +157,17 @@ public final class LocalModel {
             let token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { break }
             let length = llama_token_to_piece(vocab, token, &piece, Int32(piece.count), 0, false)
+            if count > 0 && piece[0] == 32 { grow(Self.text(bytes)) }  // sang từ mới: các từ trước đã trọn
             bytes += piece.prefix(Int(max(0, length)))
             try feed([token], at: input.count + count)
             count += 1
         }
         speed = Speed(promptTokens: input.count - same, promptSeconds: (read - started) / .seconds(1),
                       tokens: count, seconds: (clock.now - read) / .seconds(1))
-        return String(decoding: bytes.map { UInt8(bitPattern: $0) }, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.text(bytes)
+    }
+
+    private static func text(_ bytes: [CChar]) -> String {
+        String(decoding: bytes.map { UInt8(bitPattern: $0) }, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

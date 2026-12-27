@@ -31,7 +31,7 @@ struct SelfTest {
         note("XONG")
     }
 
-    /// Đo Hy-MT3 lúc Elumi ở nền, khi hệ thống chia cho ít nhân CPU hơn. Tham số `do-nen`, rồi mở app khác đè lên.
+    /// Hy-MT3 dịch bốn câu mẫu liên tục lúc Elumi ở nền và đang nghe. Tham số `do-nen`, rồi mở app khác đè lên.
     func background() async {
         note("BẮT ĐẦU đo ở nền")
         let engine = AVAudioEngine(), player = AVAudioPlayerNode()
@@ -48,36 +48,29 @@ struct SelfTest {
         } catch { return note("âm thanh LỖI \(error)") }
         while UIApplication.shared.applicationState != .background { try? await Task.sleep(for: .milliseconds(500)) }
         try? await Task.sleep(for: .seconds(3))
-        let picture = Self.subtitle(Self.lines[1].1)!, texts = Self.lines.map(\.1)
-        for threads in [2, 3, 4] {
-            let before = cpuSeconds(), pages = pagesRead(), start = ContinuousClock.now
-            let result = await Task.detached(priority: .userInitiated) { () -> String in
-                let reader = Task.detached(priority: .userInitiated) { () -> String in
-                    guard let ocr = try? Ocr(folder: Bundle.main.resourceURL!) else { return "không" }
-                    var count = 0, spent = 0.0
-                    while !Task.isCancelled {
-                        let start = ContinuousClock.now
-                        var style = SubtitleStyle()
-                        _ = try? ocr.read(picture, style: &style)
-                        (count, spent) = (count + 1, spent + (ContinuousClock.now - start) / .milliseconds(1))
-                        try? await Task.sleep(until: start + .milliseconds(250))
-                    }
-                    return String(format: "%d lần, mỗi lần %.0f ms", count, spent / Double(max(1, count)))
-                }
+        var sounds: [AVAudioPCMBuffer] = []
+        for (voice, text) in Self.spoken { sounds += await Self.speak(text, voice) }
+        let texts = Self.lines.map(\.1)
+        for mapped in [true, false] {
+            let before = cpuSeconds(), pages = pagesRead(), start = ContinuousClock.now, silent = Flag()
+            let work = Task.detached(priority: .userInitiated) { () -> String in
                 var times: [String] = []
                 do {
-                    let model = try LocalModel(path: LocalTranslator.file.path, threads: threads)
-                    for text in ["Hello."] + texts {  // câu đầu chỉ để mở model
+                    let model = try LocalModel(path: LocalTranslator.file.path, mapped: mapped)
+                    _ = try model.translate("Hello.")  // câu đầu chỉ để mở model
+                    while !silent.on {
                         let start = ContinuousClock.now
-                        let done = try model.translate(text, stop: { ContinuousClock.now - start > .seconds(15) })
-                        times.append(String(format: "%.0f", (ContinuousClock.now - start) / .milliseconds(1)) + (done.map { " [\($0)]" } ?? " (chưa xong)"))
-                        if done == nil { break }
+                        let done = try model.translate(texts[times.count % texts.count], stop: { ContinuousClock.now - start > .seconds(15) })
+                        times.append(String(format: "%.0f", (ContinuousClock.now - start) / .milliseconds(1)) + (done == nil ? " (chưa xong)" : ""))
                     }
                 } catch { times.append("LỖI \(error)") }
-                reader.cancel()
-                return times.joined(separator: " ") + " ms; đọc chữ " + (await reader.value)
-            }.value
-            note(String(format: "%d luồng: %@; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", threads, result, (cpuSeconds() - before) / seconds(start) * 100, pagesRead() - pages))
+                return times.joined(separator: " ")
+            }
+            await listen("", sounds)
+            silent.on = true
+            let times = await work.value
+            note(String(format: "model %@: %@ ms; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", mapped ? "ở dạng file ánh xạ" : "chép vào RAM", times,
+                        (cpuSeconds() - before) / seconds(start) * 100, pagesRead() - pages))
         }
         player.stop()
         note("XONG")
@@ -93,13 +86,6 @@ struct SelfTest {
     }
 
     private func note(_ text: String) { model.journal.add("THỬ " + text) }
-
-    /// Số lần phải lấy một trang nhớ từ đĩa vì hệ thống đã bỏ nó khỏi RAM.
-    private func pagesRead() -> Int {
-        var u = rusage()
-        getrusage(RUSAGE_SELF, &u)
-        return u.ru_majflt
-    }
 
     private func seconds(_ start: ContinuousClock.Instant) -> Double { (ContinuousClock.now - start) / .seconds(1) }
 

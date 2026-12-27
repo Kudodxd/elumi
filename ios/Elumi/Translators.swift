@@ -79,8 +79,8 @@ actor LocalTranslator {
     }
 
     /// nil nếu bị ngắt vì stop vừa bật.
-    func translate(_ text: String, names: String = "", begin: String = "", stop: Flag? = nil) throws -> String? {
-        try open().translate(text, names: parseNames(names), begin: begin, stop: { stop?.on ?? false })
+    func translate(_ text: String, names: String = "", begin: String = "", stop: Flag? = nil, grow: @Sendable (String) -> Void = { _ in }) throws -> String? {
+        try open().translate(text, names: parseNames(names), begin: begin, stop: { stop?.on ?? false }, grow: grow)
     }
 
     func define(_ word: String, in sentence: String) throws -> [String] { try open().define(word, in: sentence) }

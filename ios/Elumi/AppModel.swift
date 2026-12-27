@@ -24,7 +24,12 @@ final class AppModel {
     // Lựa chọn của người dùng, nhớ cho lần sau.
     var mode = Mode(rawValue: saved.string(forKey: "mode") ?? "") ?? .read { didSet { saved.set(mode.rawValue, forKey: "mode") } }
     var engine = Translator(rawValue: saved.string(forKey: "engine") ?? "")
-        ?? (FileManager.default.fileExists(atPath: LocalTranslator.file.path) ? .local : .apple) { didSet { saved.set(engine.rawValue, forKey: "engine") } }
+        ?? (FileManager.default.fileExists(atPath: LocalTranslator.file.path) ? .local : .apple) {
+        didSet {
+            saved.set(engine.rawValue, forKey: "engine")
+            if engine != .local { Task { await local.unload() } }  // model chiếm khoảng 600 MB RAM
+        }
+    }
     var language = saved.string(forKey: "language") ?? "" { didSet { saved.set(language, forKey: "language") } }
     var show = Show(rawValue: saved.string(forKey: "show") ?? "") ?? .both { didSet { saved.set(show.rawValue, forKey: "show") } }
     var look = saved.data(forKey: "look").flatMap { try? JSONDecoder().decode(Look.self, from: $0) } ?? Look() {
@@ -126,11 +131,11 @@ final class AppModel {
 
     /// Mỗi 20 giây ghi mức dùng máy vào nhật ký: hệ thống có thể tắt app ở nền nếu dùng CPU quá nhiều.
     private func noteLoad() async {
-        var before = cpuSeconds()
+        var before = cpuSeconds(), pages = pagesRead()
         while (try? await Task.sleep(for: .seconds(20))) != nil {
-            let now = cpuSeconds()
-            journal.add(String(format: "CPU %.0f%% của một nhân", (now - before) / 20 * 100))
-            before = now
+            let (now, read) = (cpuSeconds(), pagesRead())
+            journal.add(String(format: "CPU %.0f%% của một nhân, đọc lại %d trang nhớ từ đĩa", (now - before) / 20 * 100, read - pages))
+            (before, pages) = (now, read)
         }
     }
 
@@ -232,7 +237,7 @@ final class AppModel {
             do {
                 if mode == .listen && engine == .local { try await follow(job) }
                 else {
-                    let result = try await translate(job.text)
+                    let result = try await translate(job.text) { self.show(job, $0) }
                     if job.final { store(job.id, result) }
                     show(job, result)
                 }
@@ -247,12 +252,15 @@ final class AppModel {
         }
     }
 
-    private func translate(_ text: String, context: [String]? = nil) async throws -> String {
+    /// grow: Hy-MT3 viết được từ nào thì đưa ra ngay từ đó, để khỏi chờ hết câu.
+    private func translate(_ text: String, context: [String]? = nil, grow: @escaping (String) -> Void = { _ in }) async throws -> String {
         let key = engine.rawValue + cacheKey(text)
         if let done = known[key] { return done }
         let before = (context ?? recent).filter { $0 != text }
         let result = switch engine {
-        case .local: try await local.translate(text, names: names)!
+        case .local: try await local.translate(text, names: names) { part in
+            Task { @MainActor in if self.known[key] == nil { grow(part) } }
+        }!
         case .apple: try await apple.translate(text, context: before)
         default: try await online.translate(text, by: engine, context: before)
         }
@@ -325,4 +333,11 @@ func cpuSeconds() -> Double {
     var u = rusage()
     getrusage(RUSAGE_SELF, &u)
     return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+}
+
+/// Số lần phải lấy một trang nhớ từ đĩa vì hệ thống đã bỏ nó khỏi RAM.
+func pagesRead() -> Int {
+    var u = rusage()
+    getrusage(RUSAGE_SELF, &u)
+    return u.ru_majflt
 }
