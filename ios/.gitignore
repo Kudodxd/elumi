@@ -1,0 +1,6 @@
+Engine/Frameworks/
+Elumi/Models/
+.build/
+.swiftpm/
+Package.resolved
+xcuserdata/
