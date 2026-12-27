@@ -27,6 +27,20 @@ public struct Trial {
     }
 }
 
+/// Bỏ phần đuôi không phải chữ của ngôn ngữ đó: lúc video đổi tiếng, bộ nghe cũ còn chép bừa vài chữ của tiếng mới.
+public func ownPart(_ text: String, of code: String) -> String {
+    let end = text.unicodeScalars.lastIndex { c in
+        switch code.prefix(2) {
+        case "zh": 0x3400...0x9fff ~= c.value
+        case "ja": 0x3400...0x9fff ~= c.value || 0x3041...0x309f ~= c.value  // tiếng Anh bị chép thành katakana, nên không tính
+        case "ko": 0xac00...0xd7a3 ~= c.value
+        default: true
+        }
+    }
+    guard let end else { return "" }
+    return String(text[...end]) + text[text.index(after: end)...].prefix { "。！？.!?".contains($0) }
+}
+
 /// Các đoạn tiếng gần nhất, bỏ những chỗ im lâu. Mọi mốc thời gian là số giây có tiếng tính từ lúc bắt đầu nghe.
 public struct Recent<Sound> {
     private var parts: [(sound: Sound, start: Double, fresh: Bool)] = []  // fresh: ngay sau một chỗ ngắt hơi

@@ -183,7 +183,7 @@ final class AppModel {
             put(heard.live)
             // Chỉ Hy-MT3 viết tiếp được bản dịch dở; bộ dịch khác chờ phần đã chắc.
             let text = engine == .local ? heard.live : heard.settled
-            if !text.isEmpty { waiting.append(Job(id: number, text: text, final: false, settled: heard.settled)) }
+            if !text.isEmpty && heard.sure { waiting.append(Job(id: number, text: text, final: false, settled: heard.settled)) }
         }
         draw()
         pump()

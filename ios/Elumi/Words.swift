@@ -68,6 +68,7 @@ struct WordCard: View {
             if UIReferenceLibraryViewController.dictionaryHasDefinition(forTerm: word.text) {
                 Button("Mở từ điển của iPadOS") { showDictionary = true }.buttonStyle(.bordered)
             }
+            CloseButton().buttonStyle(.bordered)
         }
         .padding()
         .presentationDetents([.medium])

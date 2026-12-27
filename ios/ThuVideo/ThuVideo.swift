@@ -67,11 +67,42 @@ final class ThuVideo: XCTestCase {
         sleep(8)
         chup("nghia-cua-tu")
         cay("nghia-cua-tu", elumi)
-        elumi.swipeDown(velocity: .fast)
-        sleep(1)
-        if elumi.navigationBars["Các câu đã qua"].exists { elumi.navigationBars["Các câu đã qua"].swipeDown(velocity: .fast) }
-        sleep(1)
+        dong()
+        dong()
 
+        dichVung()
+        elumi.buttons["Dừng"].tap()
+        sleep(1)
+        chup("da-dung")
+    }
+
+    /// Các tấm không cần ghi màn hình. Chạy được cả trên máy giả lập; ở đó thì thử luôn Dịch một vùng, với ảnh mẫu do
+    /// bản dựng cho máy giả lập đưa vào.
+    func testCacTam() {
+        continueAfterFailure = true
+        moElumi(dich: "Hy-MT3 1.8B")
+        elumi.buttons["Kiểu chữ"].tap()
+        sleep(1)
+        chup("kieu-chu")
+        dong()
+        for ten in ["Bảng tên", "Số đo"] {
+            elumi.buttons["Thêm"].tap()
+            elumi.buttons[ten].tap()
+            sleep(1)
+            chup(ten)
+            dong()
+        }
+        elumi.buttons["Câu đã qua"].tap()
+        sleep(1)
+        chup("cau-da-qua")
+        dong()
+        #if targetEnvironment(simulator)
+        dichVung()
+        #endif
+        XCTAssert(elumi.buttons["Thêm"].isHittable, "còn tấm chưa đóng")
+    }
+
+    private func dichVung() {
         elumi.buttons["Thêm"].tap()
         elumi.buttons["Dịch một vùng màn hình"].tap()
         XCTAssert(elumi.buttons["Dịch"].waitForExistence(timeout: 5))
@@ -83,23 +114,7 @@ final class ThuVideo: XCTestCase {
         let xong = elumi.staticTexts["Bản dịch"].waitForExistence(timeout: 40)
         chup("dich-vung")
         XCTAssert(xong, "chưa dịch được vùng nào")
-        elumi.buttons["Xong"].tap()
-        sleep(1)
-
-        elumi.buttons["Kiểu chữ"].tap()
-        sleep(1)
-        chup("kieu-chu")
-        elumi.navigationBars.firstMatch.swipeDown(velocity: .fast)
-        sleep(1)
-        elumi.buttons["Thêm"].tap()
-        elumi.buttons["Bảng tên"].tap()
-        sleep(1)
-        chup("bang-ten")
-        elumi.navigationBars.firstMatch.swipeDown(velocity: .fast)
-        sleep(1)
-        elumi.buttons["Dừng"].tap()
-        sleep(1)
-        chup("da-dung")
+        dong()
     }
 
     /// Xoay iPad khi Elumi hiện rồi khi Elumi ở nền, để xem khung hình ghi được có đúng hướng không.
@@ -127,6 +142,14 @@ final class ThuVideo: XCTestCase {
     }
 
     // MARK: Các bước
+
+    /// Đóng tấm trên cùng.
+    private func dong() {
+        let nut = elumi.buttons.matching(identifier: "Xong").allElementsBoundByIndex.last { $0.isHittable }
+        XCTAssertNotNil(nut, "không thấy nút Xong")
+        nut?.tap()
+        sleep(1)
+    }
 
     /// Mở lại từ đầu, nên nhật ký của mỗi bài là một file mới.
     private func moElumi(dich: String = "Apple") {

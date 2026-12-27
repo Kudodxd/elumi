@@ -172,6 +172,16 @@ private final class Screen {
     #expect(guess([(0, ""), (0, ""), (0, ""), (0, "")]) == nil && guess([(0.4, "Hm"), (0, ""), (0, ""), (0, "")]) == nil)
 }
 
+@Test func leavingALanguage() {
+    #expect(ownPart("行ったことない福岡の方です。She'rankoka Inaki", of: "ja-JP") == "行ったことない福岡の方です。")
+    #expect(ownPart("doニング", of: "ja-JP") == "" && ownPart("只有几户人家。 Goornone", of: "zh-CN") == "只有几户人家。")
+    #expect(ownPart("Yeah, on TV.", of: "en-US") == "Yeah, on TV.")
+    // Câu ngắn mới chỉ có chữ chưa chốt thì lúc rời đi vẫn phải khép được.
+    var all = Sentences()
+    _ = all.grow("ご存知ですか行ったことない福岡の方です。Sh")
+    #expect(all.finish("ご存知ですか行ったことない福岡の方です。Sh", goesOn: false).closed == "ご存知ですか行ったことない福岡の方です。Sh")
+}
+
 @Test func soundSinceTheLanguageChanged() {
     // Mỗi đoạn dài nửa giây: 5 giây tiếng cũ, im 0,5 giây, rồi tiếng mới.
     var recent = Recent<Int>()

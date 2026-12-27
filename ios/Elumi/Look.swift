@@ -50,6 +50,7 @@ struct LookView: View {
                 Button("Đặt lại") { look = Look() }
             }
             .navigationTitle("Kiểu chữ phụ đề")
+            .toolbar { CloseButton() }
         }
         .preferredColorScheme(.dark)
     }

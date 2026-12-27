@@ -120,7 +120,7 @@ struct ContentView: View {
                 Slider(value: $model.look.size, in: 18...72)
                 Button("Kiểu chữ") { showLook = true }.font(.footnote).buttonStyle(.bordered)
             }
-            HStack(spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 125))], spacing: 12) {  // một hàng thì chữ trên nút bị cắt
                 Button(model.running ? "Dừng" : "Bắt đầu") { model.running ? model.stop() : model.start() }.fontWeight(.bold)
                 if model.running { Button(model.paused ? "Tiếp tục" : "Tạm dừng") { model.pause(!model.paused) } }
                 if model.mode == .read { Button("Chọn vùng") { picking = true }.disabled(!model.running) }
@@ -132,7 +132,7 @@ struct ContentView: View {
                     Button("Số đo") { showJournal = true }
                 }
             }
-            .buttonStyle(.bordered).lineLimit(1).minimumScaleFactor(0.7)
+            .buttonStyle(.bordered).lineLimit(1)
         }
         .foregroundStyle(.white)
         .tint(.white)
@@ -160,6 +160,7 @@ struct ContentView: View {
         NavigationStack {
             TextEditor(text: $model.names).autocorrectionDisabled().textInputAutocapitalization(.never).padding()
                 .navigationTitle("Bảng tên")
+                .toolbar { CloseButton() }
                 .safeAreaInset(edge: .bottom) {
                     Text("Mỗi dòng một tên, ví dụ: 白月 = Bạch Nguyệt. Chỉ Hy-MT3 dùng bảng này.").font(.footnote).padding()
                 }
@@ -177,9 +178,16 @@ struct ContentView: View {
             .toolbar {
                 ShareLink(item: model.journal.file)
                 Button("Đo thử") { Task { await SelfTest(model: model).run() } }
+                CloseButton()
             }
         }
     }
+}
+
+/// Đóng tấm đang mở. Vuốt xuống cũng đóng được, nhưng danh sách dài thì vuốt dễ thành cuộn.
+struct CloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View { Button("Xong") { dismiss() } }
 }
 
 /// Từ vừa bấm và câu chứa nó.
@@ -209,6 +217,7 @@ struct PastView: View {
             .defaultScrollAnchor(.bottom)
             .overlay { if model.past.isEmpty { Text("Chưa có câu nào.") } }
             .navigationTitle("Các câu đã qua")
+            .toolbar { CloseButton() }
         }
         .preferredColorScheme(.dark)
         .sheet(item: $picked) { WordCard(word: $0.word, sentence: $0.sentence, model: model) }
