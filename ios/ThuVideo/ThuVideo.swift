@@ -85,7 +85,7 @@ final class ThuVideo: XCTestCase {
         }
         moElumi(dich: dich)
         elumi.buttons[cheDo].tap()
-        if cheDo == "Nghe tiếng" { elumi.buttons["Tiếng Anh"].tap() }
+        if cheDo == "Nghe tiếng" { elumi.buttons["Tự nhận ra"].tap() }
         elumi.buttons["Cửa sổ nổi"].tap()
         sleep(2)
         elumi.buttons["Bắt đầu"].tap()

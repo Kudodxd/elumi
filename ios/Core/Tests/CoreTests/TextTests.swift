@@ -166,6 +166,20 @@ private final class Screen {
     #expect(guess([(0, ""), (0, ""), (0, ""), (0, "")]) == nil && guess([(0.4, "Hm"), (0, ""), (0, ""), (0, "")]) == nil)
 }
 
+@Test func soundSinceTheLanguageChanged() {
+    // Mỗi đoạn dài nửa giây: 5 giây tiếng cũ, im 0,5 giây, rồi tiếng mới.
+    var recent = Recent<Int>()
+    for i in 0..<10 { recent.add(i, seconds: 0.5, loud: true) }
+    recent.add(-1, seconds: 0.5, loud: false)
+    for i in 10..<18 { recent.add(i, seconds: 0.5, loud: true) }
+    #expect(recent.heard == 9 && recent.last(2) == [14, 15, 16, 17])  // chỗ im không tính
+    #expect(recent.since(3) == Array(10..<18))   // có chỗ ngắt thì bỏ phần tiếng cũ trước đó
+    #expect(recent.since(6) == Array(12..<18))   // không có chỗ ngắt nào sau mốc
+    #expect(recent.since(0) == Array(0..<18) && recent.since(9).isEmpty)
+    for i in 18..<40 { recent.add(i, seconds: 0.5, loud: true) }
+    #expect(recent.since(0) == Array(16..<40))   // chỉ giữ 12 giây
+}
+
 @Test func titleLitByTheVideo() {
     // YouTube nền tối hắt màu của phim xuống tiêu đề ngay dưới video.
     let screen = Screen()

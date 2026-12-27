@@ -15,7 +15,7 @@ final class Listener {
     private var converter: AnalyzerInputConverter?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var fed = 0.0, loudest: Float = 0  // số giây tiếng đã đưa vào; âm lượng lớn nhất gần đây
-    private var recent: [AVAudioPCMBuffer] = [], held = 0.0, loud = 0.0, still = 1.0  // 6 giây tiếng gần nhất để đoán ngôn ngữ, bỏ chỗ im
+    private var recent = Recent<AVAudioPCMBuffer>()  // để đoán ngôn ngữ
     private var sentences = Sentences(), draft = "", last = ContinuousClock.now
     private var task: Task<Void, Never>?
 
@@ -50,11 +50,7 @@ final class Listener {
                 for i in stride(from: 0, to: Int(buffer.frameLength) * buffer.stride, by: buffer.stride) { peak = max(peak, abs(samples[i])) }
             }
             loudest = max(loudest, peak)
-            still = peak > 0.01 ? 0 : still + seconds
-            if code.isEmpty && still < 0.5 {
-                (recent, held, loud) = (recent + [buffer], held + seconds, loud + seconds)
-                while held > 6 { held -= Self.seconds(recent.removeFirst()) }
-            }
+            if code.isEmpty { recent.add(buffer, seconds: seconds, loud: peak > 0.01) }
             guard let converter, let input, let ready = try? converter.convert(buffer, at: nil) else { return }
             fed += seconds
             ready.forEach { input.yield($0) }
@@ -67,14 +63,14 @@ final class Listener {
         guard code.isEmpty else { return _ = try await listen(code, 0, onHeard, onNote) }
         guard SpeechTranscriber.isAvailable else { throw Trouble("iPad này chưa tự nhận ra tiếng được, hãy chọn sẵn một tiếng.") }
         onNote("đang nghe để nhận ra tiếng…")
-        var found: String?, again = 6.0  // again: đưa lại mấy giây tiếng vừa qua cho bộ nghe mới
+        var found: String?, mark = 0.0  // mark: bộ nghe mới nghe lại từ giây này
         while true {
             if let known = found {
                 onNote("đã nhận ra: tiếng \(Self.languages.first { $0.0 == known }!.1)")
-                (found, again) = (try await listen(known, again, onHeard, onNote), 3)
+                if let new = try await listen(known, mark, onHeard, onNote) { (found, mark) = new }
             } else {
                 try await Task.sleep(for: .milliseconds(500))
-                let (sound, long) = lock.withLock { (recent, held > 3) }
+                let (sound, long) = lock.withLock { (recent.last(6), recent.heard > 3) }
                 if long { found = try await Self.guess(sound) }
             }
         }
@@ -86,20 +82,22 @@ final class Listener {
         return spokenLanguage(trials)
     }
 
-    /// Chờ tới khi video đổi sang tiếng khác, trả về tiếng mới.
-    private func change(from code: String) async throws -> String {
-        var checked = 0.0
+    /// Chờ tới khi video đổi sang tiếng khác, trả về tiếng mới và giây cuối cùng còn chắc là tiếng cũ.
+    private func change(from code: String) async throws -> (String, Double) {
+        var good = lock.withLock { recent.heard }, checked = good
         while true {
             try await Task.sleep(for: .milliseconds(500))
-            let (sound, now) = lock.withLock { (recent, loud) }
+            let (now, latest, unsure) = lock.withLock { (recent.heard, recent.last(recent.heard - checked), recent.since(good)) }
             guard now - checked > 3 else { continue }
             checked = now
-            if try await Self.hear(sound, in: code).score < 0.7, let new = try await Self.guess(sound), new != code { return new }
+            if try await Self.hear(latest, in: code).score >= 0.7 { good = now; continue }
+            let new = try await Self.guess(unsure)
+            if new == code { good = now } else if let new { return (new, good) }
         }
     }
 
-    /// Nghe bằng một ngôn ngữ, bắt đầu từ `again` giây tiếng vừa qua. Trả về ngôn ngữ mới nếu video đổi tiếng.
-    private func listen(_ language: String, _ again: Double, _ onHeard: @escaping (Heard) -> Void, _ onNote: @escaping (String) -> Void) async throws -> String? {
+    /// Nghe bằng một ngôn ngữ, bắt đầu từ giây `mark`. Trả về kết quả của change nếu video đổi tiếng.
+    private func listen(_ language: String, _ mark: Double, _ onHeard: @escaping (Heard) -> Void, _ onNote: @escaping (String) -> Void) async throws -> (String, Double)? {
         let locale = Locale(identifier: language)
         let module: any SpeechModule, results: AsyncThrowingStream<(String, Bool, Double), any Error>
         if SpeechTranscriber.isAvailable, let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
@@ -125,16 +123,14 @@ final class Listener {
         try await analyzer.start(inputSequence: stream)
         try lock.withLock {
             (self.converter, self.input, sentences, draft, fed) = (converter, input, Sentences(), "", 0)
-            var past = recent, extra = held - again
-            while extra > 0, !past.isEmpty { extra -= Self.seconds(past.removeFirst()) }
-            for buffer in past {
+            for buffer in recent.since(mark) {
                 fed += Self.seconds(buffer)
                 try converter.convert(buffer, at: nil).forEach { input.yield($0) }
             }
         }
         onNote("đang nghe")
 
-        let new = try await withThrowingTaskGroup(of: String?.self) { group in
+        let new = try await withThrowingTaskGroup(of: (String, Double)?.self) { group in
             if code.isEmpty { group.addTask { [self] in try await change(from: language) } }
             group.addTask { [self] in
                 for try await (text, final, end) in results {
@@ -173,6 +169,8 @@ final class Listener {
             defer { group.cancelAll() }
             return try await group.next()!
         }
+        let rest = lock.withLock { sentences.finish("", goesOn: false).closed }  // câu còn dở của tiếng cũ
+        if !rest.isEmpty { onHeard(Heard(closed: rest)) }
         await analyzer.cancelAndFinishNow()
         return new
     }

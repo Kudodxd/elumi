@@ -49,12 +49,11 @@ struct SelfTest {
         while UIApplication.shared.applicationState != .background { try? await Task.sleep(for: .milliseconds(500)) }
         try? await Task.sleep(for: .seconds(3))
         let picture = Self.subtitle(Self.lines[1].1)!, texts = Self.lines.map(\.1)
-        for (kind, threads, mapped, reading) in [("TQ1_0", 2, true, true), ("TQ2_0", 2, true, true), ("TQ1_0", 2, false, true), ("TQ2_0", 2, false, true),
-                                                 ("TQ1_0", 4, true, true), ("TQ1_0", 2, true, false), ("TQ2_0", 2, true, false)] {
+        for threads in [2, 3, 4] {
             let before = cpuSeconds(), pages = pagesRead(), start = ContinuousClock.now
             let result = await Task.detached(priority: .userInitiated) { () -> String in
                 let reader = Task.detached(priority: .userInitiated) { () -> String in
-                    guard reading, let ocr = try? Ocr(folder: Bundle.main.resourceURL!) else { return "không" }
+                    guard let ocr = try? Ocr(folder: Bundle.main.resourceURL!) else { return "không" }
                     var count = 0, spent = 0.0
                     while !Task.isCancelled {
                         let start = ContinuousClock.now
@@ -67,7 +66,7 @@ struct SelfTest {
                 }
                 var times: [String] = []
                 do {
-                    let model = try LocalModel(path: URL.documentsDirectory.appending(path: "Hy-MT3-1.8B-\(kind).gguf").path, threads: threads, mapped: mapped, urgent: true)
+                    let model = try LocalModel(path: LocalTranslator.file.path, threads: threads)
                     for text in ["Hello."] + texts {  // câu đầu chỉ để mở model
                         let start = ContinuousClock.now
                         let done = try model.translate(text, stop: { ContinuousClock.now - start > .seconds(15) })
@@ -78,8 +77,7 @@ struct SelfTest {
                 reader.cancel()
                 return times.joined(separator: " ") + " ms; đọc chữ " + (await reader.value)
             }.value
-            note(String(format: "%@, %d luồng, %@: %@; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", kind, threads, mapped ? "ánh xạ file" : "chép vào RAM",
-                        result, (cpuSeconds() - before) / seconds(start) * 100, pagesRead() - pages))
+            note(String(format: "%d luồng: %@; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", threads, result, (cpuSeconds() - before) / seconds(start) * 100, pagesRead() - pages))
         }
         player.stop()
         note("XONG")

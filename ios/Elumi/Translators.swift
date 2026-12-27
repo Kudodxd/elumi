@@ -68,7 +68,7 @@ actor AppleTranslator {
     }
 }
 
-/// Hy-MT3 1.8B bản 4 bit, mở ra ở câu đầu tiên.
+/// Hy-MT3 1.8B, mở ra ở câu đầu tiên.
 actor LocalTranslator {
     static let file = URL.documentsDirectory.appending(path: LocalModel.fileName)
     private var model: LocalModel?

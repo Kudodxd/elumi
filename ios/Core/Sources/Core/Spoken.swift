@@ -26,6 +26,32 @@ public struct Trial {
     }
 }
 
+/// Các đoạn tiếng gần nhất, bỏ những chỗ im lâu. Mọi mốc thời gian là số giây có tiếng tính từ lúc bắt đầu nghe.
+public struct Recent<Sound> {
+    private var parts: [(sound: Sound, start: Double, fresh: Bool)] = []  // fresh: ngay sau một chỗ ngắt hơi
+    private var still = 1.0
+    public private(set) var heard = 0.0
+
+    public init() {}
+
+    public mutating func add(_ sound: Sound, seconds: Double, loud: Bool) {
+        let fresh = loud && still >= 0.3
+        still = loud ? 0 : still + seconds
+        guard still < 0.5 else { return }
+        parts.append((sound, heard, fresh))
+        heard += seconds
+        parts.removeFirst(parts.prefix { heard - $0.start > 12 }.count)
+    }
+
+    public func last(_ seconds: Double) -> [Sound] { parts.filter { heard - $0.start <= seconds }.map(\.sound) }
+
+    /// Từ chỗ ngắt hơi đầu tiên kể từ mốc này: người nói tiếng khác thường bắt đầu sau một chỗ ngắt. Không có thì từ đúng mốc.
+    public func since(_ mark: Double) -> [Sound] {
+        let after = parts.filter { $0.start >= mark }
+        return after.suffix(from: after.firstIndex { $0.fresh } ?? 0).map(\.sound)
+    }
+}
+
 /// Ngôn ngữ hơn hẳn các ngôn ngữ còn lại, nil nếu chưa đủ chắc để chọn.
 public func spokenLanguage(_ trials: [Trial]) -> String? {
     let sorted = trials.sorted { $0.score > $1.score }
