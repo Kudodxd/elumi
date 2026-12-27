@@ -27,7 +27,7 @@ final class AppModel {
         ?? (FileManager.default.fileExists(atPath: LocalTranslator.file.path) ? .local : .apple) {
         didSet {
             saved.set(engine.rawValue, forKey: "engine")
-            if engine != .local { Task { await local.unload() } }  // model chiếm khoảng 600 MB RAM
+            if engine != .local { Task { await local.unload() } }  // trả RAM lại cho video
         }
     }
     var language = saved.string(forKey: "language") ?? "" { didSet { saved.set(language, forKey: "language") } }

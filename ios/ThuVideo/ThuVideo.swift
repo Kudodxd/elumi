@@ -37,8 +37,12 @@ final class ThuVideo: XCTestCase {
         thu(cheDo: "Đọc phụ đề", dich: "Hy-MT3 1.8B", video: "https://www.youtube.com/watch?v=YwAcvqFr5y0&t=300s", giay: 330)
     }
 
-    func testNgheTieng() {
-        thu(cheDo: "Nghe tiếng", dich: "Hy-MT3 1.8B", video: "https://www.youtube.com/watch?v=yGHchGx0u5A&t=20s", giay: 90)
+    func testNgheTieng() { nghe("Tự nhận ra", dich: "Hy-MT3 1.8B") }
+    func testNgheAnh() { nghe("Tiếng Anh", dich: "Hy-MT3 1.8B") }
+    func testNgheApple() { nghe("Tự nhận ra", dich: "Apple") }
+
+    private func nghe(_ tieng: String, dich: String) {
+        thu(cheDo: "Nghe tiếng", dich: dich, tieng: tieng, video: "https://www.youtube.com/watch?v=yGHchGx0u5A&t=20s", giay: 90)
     }
 
     /// Xoay iPad khi Elumi hiện rồi khi Elumi ở nền, để xem khung hình ghi được có đúng hướng không.
@@ -77,7 +81,7 @@ final class ThuVideo: XCTestCase {
         chup("mo")
     }
 
-    private func thu(cheDo: String, dich: String, video: String, giay: Int) {
+    private func thu(cheDo: String, dich: String, tieng: String = "", video: String, giay: Int) {
         XCTAssertEqual(AVAudioSession.sharedInstance().outputVolume, 0, "loa còn tiếng, không mở video")
         addTeardownBlock { @MainActor [self] in
             elumi.activate()
@@ -85,7 +89,7 @@ final class ThuVideo: XCTestCase {
         }
         moElumi(dich: dich)
         elumi.buttons[cheDo].tap()
-        if cheDo == "Nghe tiếng" { elumi.buttons["Tự nhận ra"].tap() }
+        if !tieng.isEmpty { elumi.buttons[tieng].tap() }
         elumi.buttons["Cửa sổ nổi"].tap()
         sleep(2)
         elumi.buttons["Bắt đầu"].tap()

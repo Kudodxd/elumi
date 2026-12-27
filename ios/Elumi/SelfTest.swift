@@ -51,27 +51,24 @@ struct SelfTest {
         var sounds: [AVAudioPCMBuffer] = []
         for (voice, text) in Self.spoken { sounds += await Self.speak(text, voice) }
         let texts = Self.lines.map(\.1)
-        for mapped in [true, false] {
-            let before = cpuSeconds(), pages = pagesRead(), start = ContinuousClock.now, silent = Flag()
-            let work = Task.detached(priority: .userInitiated) { () -> String in
-                var times: [String] = []
-                do {
-                    let model = try LocalModel(path: LocalTranslator.file.path, mapped: mapped)
-                    _ = try model.translate("Hello.")  // câu đầu chỉ để mở model
-                    while !silent.on {
-                        let start = ContinuousClock.now
-                        let done = try model.translate(texts[times.count % texts.count], stop: { ContinuousClock.now - start > .seconds(15) })
-                        times.append(String(format: "%.0f", (ContinuousClock.now - start) / .milliseconds(1)) + (done == nil ? " (chưa xong)" : ""))
-                    }
-                } catch { times.append("LỖI \(error)") }
-                return times.joined(separator: " ")
-            }
-            await listen("", sounds)
-            silent.on = true
-            let times = await work.value
-            note(String(format: "model %@: %@ ms; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", mapped ? "ở dạng file ánh xạ" : "chép vào RAM", times,
-                        (cpuSeconds() - before) / seconds(start) * 100, pagesRead() - pages))
+        let before = cpuSeconds(), pages = pagesRead(), start = ContinuousClock.now, silent = Flag()
+        let work = Task.detached(priority: .userInitiated) { () -> String in
+            var times: [String] = []
+            do {
+                let model = try LocalModel(path: LocalTranslator.file.path)
+                _ = try model.translate("Hello.")  // câu đầu chỉ để mở model
+                while !silent.on {
+                    let start = ContinuousClock.now
+                    let done = try model.translate(texts[times.count % texts.count], stop: { ContinuousClock.now - start > .seconds(15) })
+                    times.append(String(format: "%.0f", (ContinuousClock.now - start) / .milliseconds(1)) + (done == nil ? " (chưa xong)" : ""))
+                }
+            } catch { times.append("LỖI \(error)") }
+            return times.joined(separator: " ")
         }
+        await listen("", sounds)
+        silent.on = true
+        note(String(format: "dịch lúc đang nghe: %@ ms; CPU %.0f%%, đọc lại %d trang nhớ từ đĩa", await work.value,
+                    (cpuSeconds() - before) / seconds(start) * 100, pagesRead() - pages))
         player.stop()
         note("XONG")
     }

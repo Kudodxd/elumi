@@ -40,14 +40,14 @@ public final class LocalModel {
 
     /// Chỉ chạy bằng CPU: iOS chặn card đồ hoạ khi app ở nền, mà xem video thì app luôn ở nền. Đo trên iPad Air 4,
     /// card đồ hoạ cũng không viết nhanh hơn CPU 4 luồng (18 so với 19 từ/giây), lại mất 21 giây để mở.
-    /// Mỗi từ viết ra phải đọc hết model. Để model ở dạng file ánh xạ (mapped) thì khi thiếu RAM hệ thống bỏ nó ra
-    /// trước tiên rồi lại đọc từ đĩa, nên ở đây chép hẳn vào RAM.
-    public init(path: String, threads: Int = 4, mapped: Bool = false) throws {
+    /// Model ở dạng file ánh xạ: thiếu RAM thì hệ thống bỏ bớt trang rồi đọc lại từ đĩa. Chép hẳn 600 MB vào RAM thì
+    /// cả iPad thiếu RAM và mọi thứ cùng chậm: lúc đang nghe, đa số câu mất 1 đến 2 giây tăng lên 4 đến 15 giây.
+    public init(path: String, threads: Int = 4) throws {
         llama_log_set({ _, _, _ in }, nil)
         llama_backend_init()
         var settings = llama_model_default_params()
         settings.n_gpu_layers = 0
-        settings.load_mode = mapped ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE
+        settings.load_mode = LLAMA_LOAD_MODE_MMAP
         var none: [ggml_backend_dev_t?] = [nil]  // danh sách thiết bị rỗng: không đụng tới card đồ hoạ
         let opened = none.withUnsafeMutableBufferPointer { list in
             settings.devices = list.baseAddress
