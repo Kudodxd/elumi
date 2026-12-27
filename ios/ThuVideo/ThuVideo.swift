@@ -106,9 +106,8 @@ final class ThuVideo: XCTestCase {
         elumi.buttons["Thêm"].tap()
         elumi.buttons["Dịch một vùng màn hình"].tap()
         XCTAssert(elumi.buttons["Dịch"].waitForExistence(timeout: 5))
-        let cho = elumi.windows.firstMatch
-        cho.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.40))
-            .press(forDuration: 0.2, thenDragTo: cho.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.60)))
+        elumi.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.40))
+            .press(forDuration: 0.2, thenDragTo: elumi.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.60)))
         chup("chon-vung-dich")
         elumi.buttons["Dịch"].tap()
         let xong = elumi.staticTexts["Bản dịch"].waitForExistence(timeout: 40)

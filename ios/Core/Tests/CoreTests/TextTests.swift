@@ -183,18 +183,24 @@ private final class Screen {
 }
 
 @Test func soundSinceTheLanguageChanged() {
-    // Mỗi đoạn dài nửa giây: 5 giây tiếng cũ, im 0,5 giây, rồi tiếng mới.
+    // Mỗi đoạn dài nửa giây: 5 giây tiếng, im 0,5 giây, rồi lại có tiếng.
     var recent = Recent<Int>()
     for i in 0..<10 { recent.add(i, seconds: 0.5, loud: true) }
     recent.add(-1, seconds: 0.5, loud: false)
     for i in 10..<18 { recent.add(i, seconds: 0.5, loud: true) }
-    #expect(recent.heard == 9 && recent.last(2) == [14, 15, 16, 17])  // chỗ im không tính
-    #expect(recent.since(4) == Array(10..<18))   // có chỗ ngắt ngay sau mốc thì bỏ phần tiếng cũ trước đó
-    #expect(recent.since(3) == Array(6..<18))    // chỗ ngắt ở xa thì không nhảy tới, kẻo mất câu
-    #expect(recent.since(6) == Array(12..<18))   // không có chỗ ngắt nào sau mốc
-    #expect(recent.since(0) == Array(0..<18) && recent.since(9).isEmpty)
+    #expect(recent.heard == 9)  // chỗ im không tính
+    #expect(recent.since(3) == (Array(6..<18), 3) && recent.since(-1) == (Array(0..<18), 0) && recent.since(9) == ([], 9))
     for i in 18..<40 { recent.add(i, seconds: 0.5, loud: true) }
-    #expect(recent.since(0) == Array(16..<40))   // chỉ giữ 12 giây
+    #expect(recent.since(0) == (Array(16..<40), 8))   // chỉ giữ 12 giây
+}
+
+@Test func whereTheNewLanguageStarts() {
+    // Bộ nghe tiếng Anh chép bừa đuôi câu tiếng Nhật, rồi mới tới câu tiếng Anh.
+    let english = [("kind ", 0.5, 0.0), ("of ", 0.8, 0.4), ("hold ", 0.2, 0.6), ("this. ", 0.4, 0.9), ("Good ", 0.7, 1.4), ("morning, ", 0.9, 1.6), ("everyone.", 0.9, 2.0)]
+    #expect(spokenStart(english, of: "en-US") == 1.4)
+    let japanese = [("グッドモーニング", 0.8, 0.0), ("Everyone", 0.7, 0.9), ("今日", 0.95, 1.8), ("は", 0.95, 2.1), ("街", 0.9, 2.2), ("の", 0.95, 2.4)]
+    #expect(spokenStart(japanese, of: "ja-JP") == 1.8)
+    #expect(spokenStart([("Oh, ", 0.3, 0.0), ("hey.", 0.1, 0.5)], of: "en-US") == nil)
 }
 
 @Test func titleLitByTheVideo() {

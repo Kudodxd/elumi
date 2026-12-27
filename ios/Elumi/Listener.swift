@@ -10,6 +10,9 @@ final class Listener {
     /// Bốn ngôn ngữ của bản thử. Bộ nhận diện không tự đoán được ngôn ngữ, nên muốn tự nhận ra thì cho từng ngôn ngữ nghe thử.
     static let languages = [("en-US", "Anh"), ("ja-JP", "Nhật"), ("zh-CN", "Trung"), ("ko-KR", "Hàn")]
 
+    private typealias Time = AttributeScopes.SpeechAttributes.TimeRangeAttribute
+    private typealias Confidence = AttributeScopes.SpeechAttributes.ConfidenceAttribute
+
     private let code: String  // rỗng: tự nhận ra tiếng đang nói
     private let lock = NSLock()
     private var converter: AnalyzerInputConverter?
@@ -76,28 +79,32 @@ final class Listener {
     }
 
     /// Mỗi lần nghe thử phải mở thêm một bộ nghe trong RAM, nên gặp tiếng nào rất rõ thì thôi.
-    private func guess(_ sound: [AVAudioPCMBuffer]) async throws -> String? {
-        var trials: [Trial] = []
+    /// Chỉ chấm phần sau giây skip của đoạn tiếng. Trả về tiếng đó và giây mà nó bắt đầu trong đoạn.
+    private func guess(_ sound: [AVAudioPCMBuffer], skip: Double) async throws -> (code: String, start: Double)? {
+        var trials: [Trial] = [], starts: [String: Double] = [:]
         for code in order {
-            trials.append(try await Self.hear(sound, in: code))
-            if trials.last!.score >= 0.8 { return code }
+            let (trial, start) = try await Self.hear(sound, in: code, skip: skip)
+            trials.append(trial)
+            starts[code] = start
+            if trial.score >= 0.8 { return (code, start) }
         }
-        return spokenLanguage(trials)
+        return spokenLanguage(trials).map { ($0, starts[$0]!) }
     }
 
-    /// Chờ tới khi video đổi sang tiếng khác, trả về tiếng mới và giây cuối cùng còn chắc là tiếng cũ.
+    /// Chờ tới khi video đổi sang tiếng khác, trả về tiếng mới và giây mà nó bắt đầu.
     private func change(from code: String) async throws -> (String, Double) {
         var checked = lock.withLock { recent.heard }
         while true {
             try await Task.sleep(for: .milliseconds(500))
-            let (now, good, patience, unsure) = lock.withLock { (recent.heard, self.good, doubtful ? 3.0 : 4, recent.since(self.good)) }
+            // Mốc good chỉ gần đúng, có khi đã lấn vài giây sang tiếng mới, nên nghe thử từ trước đó 4 giây.
+            let (now, good, patience, unsure) = lock.withLock { (recent.heard, self.good, doubtful ? 3.0 : 4, recent.since(self.good - 4)) }
             guard now - max(good, checked) > patience else { continue }
             checked = now
-            let new = try await guess(unsure)
-            if let new, new != code { return (new, good) }
+            let new = try await guess(unsure.sounds, skip: good - unsure.start)
+            if let new, new.code != code { return (new.code, unsure.start + new.start - 0.2) }
             lock.withLock {
                 doubtful = false
-                if new != nil { self.good = max(self.good, now - 3) }  // vài giây cuối có thể đã là tiếng mới
+                if new != nil { self.good = max(self.good, now) }
             }
         }
     }
@@ -131,7 +138,7 @@ final class Listener {
         try lock.withLock {
             (self.converter, self.input, sentences, draft, fed) = (converter, input, Sentences(), "", 0)
             (good, doubtful, safe, held) = (mark, false, (sentences, ""), "")
-            for buffer in recent.since(mark) {
+            for buffer in recent.since(mark).sounds {
                 fed += Self.seconds(buffer)
                 try converter.convert(buffer, at: nil).forEach { input.yield($0) }
             }
@@ -227,18 +234,18 @@ final class Listener {
     private static func trial(_ text: AttributedString, in code: String, from start: Double = 0) -> Trial {
         var plain = "", sum = 0.0
         for run in text.runs {
-            if let time = run[AttributeScopes.SpeechAttributes.TimeRangeAttribute.self], time.end.seconds <= start { continue }
+            if let time = run[Time.self], time.end.seconds <= start { continue }
             let part = String(text[run.range].characters)
             plain += part
-            sum += (run[AttributeScopes.SpeechAttributes.ConfidenceAttribute.self] ?? 0) * Double(part.count)
+            sum += (run[Confidence.self] ?? 0) * Double(part.count)
         }
         return Trial(code: code, text: plain, sure: plain.isEmpty ? 0 : sum / Double(plain.count))
     }
 
-    /// Nghe thử một đoạn tiếng bằng một ngôn ngữ.
-    static func hear(_ sound: [AVAudioPCMBuffer], in code: String) async throws -> Trial {
-        guard let known = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) else { return Trial(code: code, text: "", sure: 0) }
-        let module = SpeechTranscriber(locale: known, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])
+    /// Nghe thử một đoạn tiếng bằng một ngôn ngữ: chấm phần sau giây skip, và tìm giây mà ngôn ngữ đó bắt đầu.
+    static func hear(_ sound: [AVAudioPCMBuffer], in code: String, skip: Double = 0) async throws -> (trial: Trial, start: Double) {
+        guard let known = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: code)) else { return (Trial(code: code, text: "", sure: 0), 0) }
+        let module = SpeechTranscriber(locale: known, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence, .audioTimeRange])
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) { try await request.downloadAndInstall() }
         let converter = try await AnalyzerInputConverter.converter(compatibleWith: [module])
         let input = try sound.flatMap { try converter.convert($0, at: nil) }
@@ -246,7 +253,8 @@ final class Listener {
         let heard = Task {
             var text = AttributedString()
             for try await result in module.results { text += result.text }
-            return trial(text, in: code)
+            let words = text.runs.map { (String(text[$0.range].characters), $0[Confidence.self] ?? 0, $0[Time.self]?.start.seconds ?? 0) }
+            return (trial(text, in: code, from: skip), spokenStart(words, of: code) ?? max(0, skip))
         }
         _ = try await analyzer.analyzeSequence(AsyncStream { out in
             input.forEach { out.yield($0) }

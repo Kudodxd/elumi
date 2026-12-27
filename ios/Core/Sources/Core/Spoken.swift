@@ -27,44 +27,53 @@ public struct Trial {
     }
 }
 
+/// Chữ chỉ ngôn ngữ đó mới có. Bộ nghe tiếng Nhật chép tiếng Anh thành katakana, nên katakana không tính.
+private func isOwn(_ c: Unicode.Scalar, _ code: String) -> Bool {
+    switch code.prefix(2) {
+    case "zh": 0x3400...0x9fff ~= c.value
+    case "ja": 0x3400...0x9fff ~= c.value || 0x3041...0x309f ~= c.value
+    case "ko": 0xac00...0xd7a3 ~= c.value
+    default: true
+    }
+}
+
+/// Giây mà người ta bắt đầu nói ngôn ngữ đó, nil nếu không có. Đoạn nghe thử còn dính tiếng cũ ở đầu, chỗ đó bộ nghe chép bừa
+/// với độ tin cậy thấp: tìm chỗ mà từ đó tới cuối đáng tin nhất. words: chữ, độ tin cậy, giây bắt đầu của từng từ.
+public func spokenStart(_ words: [(String, Double, Double)], of code: String) -> Double? {
+    var sum = 0.0, best = 0.0, start: Double?
+    for (text, sure, from) in words.reversed() {
+        for c in text.unicodeScalars where c.properties.isAlphabetic { sum += (isOwn(c, code) ? sure : 0) - 0.6 }
+        if sum > best { (best, start) = (sum, from) }
+    }
+    return start
+}
+
 /// Bỏ phần đuôi không phải chữ của ngôn ngữ đó: lúc video đổi tiếng, bộ nghe cũ còn chép bừa vài chữ của tiếng mới.
 public func ownPart(_ text: String, of code: String) -> String {
-    let end = text.unicodeScalars.lastIndex { c in
-        switch code.prefix(2) {
-        case "zh": 0x3400...0x9fff ~= c.value
-        case "ja": 0x3400...0x9fff ~= c.value || 0x3041...0x309f ~= c.value  // tiếng Anh bị chép thành katakana, nên không tính
-        case "ko": 0xac00...0xd7a3 ~= c.value
-        default: true
-        }
-    }
-    guard let end else { return "" }
+    guard let end = text.unicodeScalars.lastIndex(where: { isOwn($0, code) }) else { return "" }
     return String(text[...end]) + text[text.index(after: end)...].prefix { "。！？.!?".contains($0) }
 }
 
 /// Các đoạn tiếng gần nhất, bỏ những chỗ im lâu. Mọi mốc thời gian là số giây có tiếng tính từ lúc bắt đầu nghe.
 public struct Recent<Sound> {
-    private var parts: [(sound: Sound, start: Double, fresh: Bool)] = []  // fresh: ngay sau một chỗ ngắt hơi
+    private var parts: [(sound: Sound, start: Double)] = []
     private var still = 1.0
     public private(set) var heard = 0.0
 
     public init() {}
 
     public mutating func add(_ sound: Sound, seconds: Double, loud: Bool) {
-        let fresh = loud && still >= 0.2
         still = loud ? 0 : still + seconds
         guard still < 0.5 else { return }
-        parts.append((sound, heard, fresh))
+        parts.append((sound, heard))
         heard += seconds
         parts.removeFirst(parts.prefix { heard - $0.start > 12 }.count)
     }
 
-    public func last(_ seconds: Double) -> [Sound] { parts.filter { heard - $0.start <= seconds }.map(\.sound) }
-
-    /// Từ chỗ ngắt hơi đầu tiên ngay sau mốc này: người nói tiếng khác thường bắt đầu sau một chỗ ngắt. Không có thì từ đúng mốc,
-    /// chứ không nhảy tới chỗ ngắt ở xa, vì như vậy mất câu đầu của tiếng mới.
-    public func since(_ mark: Double) -> [Sound] {
+    /// Tiếng từ mốc này, và giây bắt đầu thật của nó, vì tiếng cũ quá thì đã bỏ.
+    public func since(_ mark: Double) -> (sounds: [Sound], start: Double) {
         let after = parts.filter { $0.start >= mark }
-        return after.suffix(from: after.firstIndex { $0.fresh && $0.start < mark + 1.5 } ?? 0).map(\.sound)
+        return (after.map(\.sound), after.first?.start ?? heard)
     }
 }
 
