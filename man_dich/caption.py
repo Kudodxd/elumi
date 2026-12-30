@@ -143,7 +143,7 @@ class WordLabel(CaptionLabel):
     def __init__(self):
         super().__init__()
         self.setMouseTracking(True)
-        self._word = self._pressed = self._mouse = None
+        self._word = self._pressed = None
 
     def _changed(self):
         self._point_at(None)
@@ -177,8 +177,7 @@ class WordLabel(CaptionLabel):
     def mouseMoveEvent(self, e):
         if not e.buttons():
             self._point_at(self._word_under(e))
-            moved, self._mouse = e.globalPosition() != self._mouse, e.globalPosition()
-            if self._word and moved:  # khung đổi chỗ dưới con chuột đứng yên thì không tính
+            if self._word:  # giữ dòng khi chuột ở trên từ; vị trí global đôi khi không đổi trong Qt/macOS
                 self.pointed.emit()
         e.ignore()
 
