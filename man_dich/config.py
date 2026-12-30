@@ -20,7 +20,7 @@ API_KEYS = {
 }
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 DEFAULT_ENGINE = "local"
-ENGINES = ("local", "local7b", "apple", "google", "deepl", "claude")
+ENGINES = ("local", "local7b", *(("apple",) if MAC else ()), "google", "deepl", "claude")
 SPEECH_MODELS = ("qwen", "whisper", "quan", "whisper_custom", "quan_custom", "hf_custom", "sherpa_custom")
 EDGES = ("none", "shadow", "raised", "depressed", "outline")  # cạnh ký tự của phụ đề
 SHOWS = ("both", "translation", "source")  # khi dịch giọng nói: hiện cả hai, chỉ bản dịch, chỉ lời gốc

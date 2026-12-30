@@ -39,7 +39,8 @@ class WhisperModel:
     """Cùng cách dùng với SpeechModel. Whisper nằm ở tiến trình riêng (whisper_worker.py)."""
 
     SLOW = True
-    START_TIMEOUT, TIMEOUT = 90.0, 30.0
+    START_TIMEOUT = 180.0 if sys.platform == "win32" else 90.0
+    TIMEOUT = 60.0 if sys.platform == "win32" else 30.0
 
     def __init__(self, command=None, file=FILE):
         self._command = command
