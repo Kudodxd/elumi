@@ -117,8 +117,7 @@ kế tiếp dùng ngay bộ mới.
 - Bấm “Xuất transcript ra file TXT…” để lưu các câu đã nghe, kèm bản dịch nếu có.
   File được lưu tại vị trí bạn chọn; transcript trong app vẫn chỉ giữ trong bộ nhớ.
 - Model Zipformer Sherpa-ONNX tuỳ chọn: chọn “Model Sherpa-ONNX (Zipformer)”, giữ repo
-  mặc định `Kaisye/VietNote-Zipformer-78M-Streaming`, rồi cài bằng
-  `python -m pip install -r requirements-sherpa-asr.txt`. App tự tải các file ONNX int8
+  mặc định `Kaisye/VietNote-Zipformer-78M-Streaming`. App tự tải các file ONNX int8
   và `tokens.txt` ở lần đầu. Model card ghi giấy phép weights CC BY-NC-SA 4.0 hiện tại;
   hãy kiểm tra điều khoản trước khi dùng hoặc phân phối.
 

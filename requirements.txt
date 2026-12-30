@@ -8,6 +8,8 @@ anthropic>=2.25
 keyring>=25
 llama-cpp-python>=0.3.38; sys_platform == "darwin"
 pywhispercpp>=1.5
+huggingface-hub>=0.24
+sherpa-onnx>=1.12
 pyobjc-framework-Cocoa>=11; sys_platform == "darwin"
 pyobjc-framework-Quartz>=11; sys_platform == "darwin"
 soundcard>=0.4.4; sys_platform == "win32"
