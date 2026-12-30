@@ -20,8 +20,8 @@ API_KEYS = {
 }
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 DEFAULT_ENGINE = "local"
-ENGINES = ("local", "local7b", *(("apple",) if MAC else ()), "google", "deepl", "claude")
-SPEECH_MODELS = ("qwen", "whisper")
+ENGINES = ("local", "local7b", "apple", "google", "deepl", "claude")
+SPEECH_MODELS = ("qwen", "whisper", "quan")
 EDGES = ("none", "shadow", "raised", "depressed", "outline")  # cạnh ký tự của phụ đề
 SHOWS = ("both", "translation", "source")  # khi dịch giọng nói: hiện cả hai, chỉ bản dịch, chỉ lời gốc
 
@@ -33,6 +33,7 @@ class Settings:
     engine: str = DEFAULT_ENGINE
     target: str = DEFAULT_TARGET
     claude_model: str = DEFAULT_CLAUDE_MODEL
+    local_model: str = ""  # đường dẫn model GGUF dịch tuỳ chọn; rỗng dùng model mặc định
     # Kiểu chữ phụ đề. Độ mờ tính bằng phần trăm, 0 là trong suốt hẳn.
     font_family: str = ""  # rỗng là phông mặc định của máy
     font_size: int = 24
@@ -62,6 +63,8 @@ class Settings:
             self.target = DEFAULT_TARGET
         if not isinstance(self.claude_model, str) or not self.claude_model.strip():
             self.claude_model = DEFAULT_CLAUDE_MODEL
+        if not isinstance(self.local_model, str):
+            self.local_model = ""
         if not isinstance(self.font_size, int) or not 10 <= self.font_size <= 72:
             self.font_size = Settings.font_size
         if not isinstance(self.font_family, str):

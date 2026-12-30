@@ -40,7 +40,7 @@ class LocalModel:
     def _load(self):
         if self._llm is not None:
             return
-        path = model_path(self.file_name)
+        path = Path(self.file_name).expanduser() if Path(self.file_name).is_absolute() else model_path(self.file_name)
         if not path.exists():
             raise TranslateError(f"Chưa có model {path.name}. Mở cửa sổ Elumi rồi bấm “Tải model còn thiếu”.")
         try:

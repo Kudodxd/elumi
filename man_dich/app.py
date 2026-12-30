@@ -5,8 +5,8 @@ from collections import deque
 
 from PySide6.QtCore import QObject, QRect, QUrl, Signal
 from PySide6.QtGui import QAction, QCursor, QDesktopServices, QGuiApplication, QIcon
-from PySide6.QtWidgets import (QApplication, QComboBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
+                               QLineEdit, QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from . import capture, config, download
 from .capture import Rect
@@ -56,6 +56,7 @@ class ControlWindow(QWidget):
     options = Signal()
     history = Signal()
     download = Signal()
+    export = Signal()
     changed = Signal()
 
     def __init__(self, settings: config.Settings):
@@ -110,6 +111,8 @@ class ControlWindow(QWidget):
             self.speech_show.addItem(label, show)
         self.speech_show.setCurrentIndex(self.speech_show.findData(settings.speech_show))
         self.model = QLineEdit(settings.claude_model)
+        self.local_model = QLineEdit(settings.local_model)
+        self.local_model.setPlaceholderText("Mặc định, hoặc đường dẫn tới file .gguf")
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.setPlaceholderText("Dán khoá rồi bấm Lưu")
@@ -126,6 +129,7 @@ class ControlWindow(QWidget):
         self.form.addRow("Dịch sang", self.target)
         self.form.addRow("Dịch bằng", self.engine)
         self.form.addRow("Model Claude", self.model)
+        self.form.addRow("Model GGUF dịch", self.local_model)
         self.form.addRow("Khoá API", key_row)
         self.key_row = key_row
         self.names_button = QPushButton("Sửa bảng tên…")
@@ -140,6 +144,9 @@ class ControlWindow(QWidget):
         self.history_button = QPushButton("☰  Các câu đã qua…")
         self.history_button.clicked.connect(self.history)
         self.form.addRow("Xem lại", self.history_button)
+        self.export_button = QPushButton("Xuất transcript ra file TXT…")
+        self.export_button.clicked.connect(self.export)
+        self.form.addRow("Transcript", self.export_button)
 
         self.privacy = QLabel()
         self.privacy.setWordWrap(True)
@@ -178,12 +185,14 @@ class ControlWindow(QWidget):
         self.speech_language.currentIndexChanged.connect(self._apply)
         self.speech_show.currentIndexChanged.connect(self._apply)
         self.model.editingFinished.connect(self._apply)
+        self.local_model.editingFinished.connect(self._apply)
         self._refresh_engine()
         self.set_running(False)
 
     def _refresh_engine(self):
         engine = ENGINES[self.settings.engine]
         self.form.setRowVisible(self.model, engine.id == "claude")
+        self.form.setRowVisible(self.local_model, engine.id == "local")
         self.form.setRowVisible(self.key_row, engine.needs_key)
         self.form.setRowVisible(self.names_button, engine.uses_names)
         self.key.clear()
@@ -205,6 +214,7 @@ class ControlWindow(QWidget):
         self.settings.speech_language = self.speech_language.currentData()
         self.settings.speech_show = self.speech_show.currentData()
         self.settings.claude_model = self.model.text().strip() or config.DEFAULT_CLAUDE_MODEL
+        self.settings.local_model = self.local_model.text().strip()
         self._refresh_engine()
         self.changed.emit()
 
@@ -285,6 +295,7 @@ class Controller(QObject):
         self.window.options.connect(self.toggle_options)
         self.window.history.connect(self.toggle_history)
         self.window.download.connect(self.toggle_download)
+        self.window.export.connect(self.export_transcript)
         self.window.changed.connect(self._settings_changed)
         self.engine_ready.connect(self._engine_ready)
         self.answered.connect(self._answered)
@@ -630,6 +641,26 @@ class Controller(QObject):
             self.history.close()
             self.history.deleteLater()
         self.history = None
+
+    def export_transcript(self):
+        if not self.sentences:
+            self.window.status.setText("Chưa có câu nào để xuất.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self.window, "Xuất transcript", "man-dich-transcript.txt",
+                                               "Tệp văn bản (*.txt)")
+        if not path:
+            return
+        content = "\n\n".join(
+            f"[{sentence.time}]\n{sentence.source}"
+            + (f"\n{sentence.text}" if sentence.text and sentence.text != sentence.source else "")
+            for sentence in self.sentences)
+        try:
+            from pathlib import Path
+            Path(path).write_text(content + "\n", encoding="utf-8")
+        except OSError as e:
+            self.window.status.setText(f"Không ghi được file: {e}")
+        else:
+            self.window.status.setText(f"Đã xuất {len(self.sentences)} câu.")
 
     def _note(self, source: str, text: str = "") -> Sentence:
         sentence = Sentence(source, text)

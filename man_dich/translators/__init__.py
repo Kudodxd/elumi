@@ -8,7 +8,23 @@ from .base import Backoff, CachedTranslator, PoliteTranslator, RateLimited, Tran
 from .claude import ClaudeTranslator
 from .deepl import DeepLTranslator
 from .google import GoogleTranslator
-from .local import BIG_MODEL, MODEL, LocalTranslator, parse_names
+from .local import BIG_MODEL, MODEL, LocalModel, LocalTranslator, parse_names
+
+_custom_local_models = {}
+_active_local_model = MODEL
+
+
+def _local_model(settings: Settings):
+    if not settings.local_model:
+        return MODEL
+    key = settings.local_model.strip()
+    return _custom_local_models.setdefault(key, LocalModel(key))
+
+
+def _build_local(settings: Settings):
+    global _active_local_model
+    _active_local_model = _local_model(settings)
+    return LocalTranslator(parse_names(settings.names), _active_local_model)
 
 
 @dataclass(frozen=True)
@@ -26,7 +42,8 @@ class Engine:
 
 ENGINES = {e.id: e for e in (
     Engine("local", "Hy-MT3 1.8B", "Hy-MT3 1.8B (mặc định, chạy trên máy)", False,
-           lambda s: LocalTranslator(parse_names(s.names)), MODEL.load, MODEL.unload, True, True),
+           _build_local,
+           lambda: _active_local_model.load(), lambda: _active_local_model.unload(), True, True),
     Engine("local7b", "Hy-MT3 7B", "Hy-MT3 7B (chậm, hợp chữ đứng yên hơn phụ đề)", False,
            lambda s: LocalTranslator(parse_names(s.names), BIG_MODEL), BIG_MODEL.load, BIG_MODEL.unload, True, True),
     Engine("apple", "Apple Translation", "Apple Translation (chạy trên máy, nhanh nhất)", False,

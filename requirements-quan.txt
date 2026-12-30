@@ -1,0 +1,2 @@
+# Tuỳ chọn cho model QUAN-Transcribe; cần chấp nhận điều kiện trên Hugging Face trước.
+quan-transcribe @ git+https://github.com/qnguyen3/QUAN-Transcribe

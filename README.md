@@ -78,6 +78,9 @@ Chọn trong mục "Dịch bằng" của cửa sổ app.
   nếu muốn nhanh hoặc rẻ hơn. Model mặc định, `claude-opus-5-6`, yêu cầu
   Anthropic lưu dữ liệu 30 ngày.
 
+- **Model GGUF dịch tuỳ chọn**: khi chọn Hy-MT3 1.8B, nhập đường dẫn tới file
+  `.gguf` trong ô “Model GGUF dịch”. Để trống thì dùng Hy-MT3 1.8B mặc định.
+
 Khoá API lưu trong Keychain. OCR chạy trên máy. Với các dịch vụ trên mạng, chỉ
 phần chữ đọc được gửi đi, không gửi hình ảnh. Bộ dịch đang chọn gặp lỗi thì app
 báo lỗi, không tự chuyển sang dịch vụ khác. Nếu bộ dịch trên máy hỏng, cửa sổ app
@@ -100,6 +103,10 @@ kế tiếp dùng ngay bộ mới.
     2.0): `Qwen3-ASR-1.7B-Q8_0.gguf` và `mmproj-Qwen3-ASR-1.7B-Q8_0.gguf`.
   - **Whisper large-v3-turbo** (chậm hơn một chút): cần file `models/ggml-large-v3-turbo-q8_0.bin`
     tải từ https://huggingface.co/ggerganov/whisper.cpp (874 MB, giấy phép MIT).
+  - **QUAN-Transcribe 1.0 (tiếng Việt)**: tải model Hugging Face lần đầu. Cần chấp nhận
+    điều kiện Gemma tại https://huggingface.co/qnguyen3/QUAN-Transcribe-1.0 rồi cài
+    package tuỳ chọn bằng `python -m pip install -r requirements-quan.txt`. Model trả
+    chữ thường, không dấu câu; app cập nhật theo câu sau khi chép xong.
 - Dùng chung quyền Ghi màn hình đã bật, không dùng micro. App nghe mọi tiếng của
   máy, nên hãy tắt nhạc hoặc video khác đang phát cùng lúc.
 - **Video nói tiếng**: để "Tự nhận ra", hoặc chọn hẳn ngôn ngữ nếu app nhận nhầm.
@@ -107,6 +114,8 @@ kế tiếp dùng ngay bộ mới.
 - Tên trong "Sửa bảng tên…" cũng giúp app nghe đúng tên riêng.
 - Lần đầu cần công cụ Swift của Xcode để biên dịch phần lấy tiếng.
 - Tắt chế độ này thì model nghe được đóng để trả lại bộ nhớ.
+- Bấm “Xuất transcript ra file TXT…” để lưu các câu đã nghe, kèm bản dịch nếu có.
+  File được lưu tại vị trí bạn chọn; transcript trong app vẫn chỉ giữ trong bộ nhớ.
 
 ## Dành cho người sửa code
 
@@ -124,3 +133,5 @@ kế tiếp dùng ngay bộ mới.
   mã nguồn.
 - Phần riêng của Windows nằm trong `man_dich/windows` và `launcher/windows`.
 - Dời thư mục hoặc chạy lại `build_app.sh` thì macOS sẽ hỏi lại quyền.
+- Chưa có gói release. `build_app.sh` chỉ đóng gói macOS; Windows cần triển khai
+  capture màn hình và audio loopback riêng trước khi có thể phát hành bản chạy được.
