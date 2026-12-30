@@ -54,6 +54,12 @@ def add_runtime(out: Path):
 def add_libraries(site: Path, llama: Path):
     wanted = [line for line in (PROJECT / "requirements.txt").read_text("utf-8").splitlines()
               if line.strip() and not line.startswith(SKIP)]
+    # Sherpa's Python runtime is used by both the Zipformer backend and TinyASR ONNX.
+    # Users should only have to download model files when selecting either backend.
+    wanted.extend(line for line in (PROJECT / "requirements-sherpa-asr.txt").read_text("utf-8").splitlines()
+                  if line.strip() and not line.startswith("#"))
+    wanted.extend(line for line in (PROJECT / "requirements-quan.txt").read_text("utf-8").splitlines()
+                  if line.strip() and not line.startswith("#"))
     subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location",
                     "--no-compile", "--target", str(site), *wanted, *LLAMA_NEEDS], check=True)
     shutil.copytree(llama / "llama_cpp", site / "llama_cpp")

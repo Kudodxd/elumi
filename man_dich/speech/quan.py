@@ -1,5 +1,6 @@
 """Nhận dạng tiếng Việt bằng QUAN-Transcribe qua package chính chủ."""
 import threading
+import os
 
 import numpy as np
 
@@ -9,8 +10,9 @@ from .asr import Heard, SpeechError
 class QuanModel:
     SLOW = True
 
-    def __init__(self, repo="qnguyen3/QUAN-Transcribe-1.0"):
+    def __init__(self, repo="qnguyen3/QUAN-Transcribe-1.0", token=None):
         self.repo = repo
+        self.token = token
         self._model = None
         self._lock = threading.Lock()
 
@@ -30,6 +32,9 @@ class QuanModel:
             if self._model is not None:
                 return
             try:
+                if self.token and not os.environ.get("HF_TOKEN"):
+                    # QUAN loads both its checkpoint and gated EmbeddingGemma base via Hub.
+                    os.environ["HF_TOKEN"] = self.token
                 from quan_transcribe import QuanTranscribe
                 self._model = QuanTranscribe.from_pretrained(self.repo)
             except Exception as e:

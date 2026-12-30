@@ -119,7 +119,15 @@ kế tiếp dùng ngay bộ mới.
 - Model Zipformer Sherpa-ONNX tuỳ chọn: chọn “Model Sherpa-ONNX (Zipformer)”, giữ repo
   mặc định `Kaisye/VietNote-Zipformer-78M-Streaming`. App tự tải các file ONNX int8
   và `tokens.txt` ở lần đầu. Model card ghi giấy phép weights CC BY-NC-SA 4.0 hiện tại;
-  hãy kiểm tra điều khoản trước khi dùng hoặc phân phối.
+  hãy kiểm tra điều khoản trước khi dùng hoặc phân phối. Bản Windows đi kèm runtime
+  Sherpa-ONNX, Hugging Face Hub và QUAN-Transcribe; không cần cài thêm requirements.
+- TinyASR dạng ONNX dùng cùng runtime Sherpa-ONNX: chọn “Sherpa-ONNX (transducer offline)”
+  và nhập repo có encoder, decoder, joiner ONNX cùng `tokens.txt`. Repo mặc định là
+  `csukuangfj/sherpa-onnx-tiny-asr-zapformer-ja-int8`. Repo Rust
+  `TelegramMessenger/TinyASR` không chạy trực tiếp bằng backend ONNX này.
+  Với QUAN, lần đầu bấm “Mở trang xin quyền”, đăng nhập và chấp nhận điều kiện trên cả
+  trang QUAN lẫn EmbeddingGemma, rồi dán read token vào app. Token được lưu trong
+  Windows Credential Manager; app sẽ tự tải model.
 
 ## Dành cho người sửa code
 

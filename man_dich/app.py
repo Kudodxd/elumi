@@ -23,6 +23,7 @@ from .speech.quan import QuanModel
 from .speech.whisper import WhisperModel
 from .speech.huggingface import HuggingFaceASR
 from .speech.sherpa import SherpaASR
+from .speech.tinyasr import TinyASRONNX, DEFAULT_REPO as TINYASR_DEFAULT_REPO
 from .speech.session import SpeechSession
 from .textutil import normalize
 from .translators import ENGINES, TranslateError, make_translator, parse_names
@@ -119,9 +120,9 @@ class ControlWindow(QWidget):
         self.local_model.setPlaceholderText("Mặc định, hoặc đường dẫn tới file .gguf")
         self.speech_whisper_file = QLineEdit(settings.speech_whisper_file)
         self.speech_whisper_file.setPlaceholderText("Đường dẫn model whisper.cpp (.bin)")
-        self.speech_quan_repo = QLineEdit(settings.speech_quan_repo)
         self.speech_hf_repo = QLineEdit(settings.speech_hf_repo)
         self.speech_sherpa_repo = QLineEdit(settings.speech_sherpa_repo)
+        self.speech_tinyasr_repo = QLineEdit(settings.speech_tinyasr_repo)
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.setPlaceholderText("Dán khoá rồi bấm Lưu")
@@ -132,6 +133,25 @@ class ControlWindow(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.key, 1)
         row.addWidget(self.key_button)
+
+        self.hf_token = QLineEdit()
+        self.hf_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.hf_token.setPlaceholderText("Chấp nhận quyền trước, rồi dán read token")
+        self.hf_token_button = QPushButton("Lưu")
+        self.hf_token_button.clicked.connect(self._save_hf_token)
+        self.hf_access_button = QPushButton("Mở trang xin quyền")
+        self.hf_access_button.setToolTip(
+            "Đăng nhập và chấp nhận điều kiện ở cả hai trang. Sau đó tạo Hugging Face read token, dán vào ô trên.")
+        self.hf_access_button.clicked.connect(self._open_hf_access)
+        hf_row = QWidget()
+        hf_layout = QHBoxLayout(hf_row)
+        hf_layout.setContentsMargins(0, 0, 0, 0)
+        hf_layout.addWidget(self.hf_token, 1)
+        hf_layout.addWidget(self.hf_token_button)
+        hf_access_row = QWidget()
+        hf_access_layout = QHBoxLayout(hf_access_row)
+        hf_access_layout.setContentsMargins(0, 0, 0, 0)
+        hf_access_layout.addWidget(self.hf_access_button)
 
         self.form = QFormLayout()
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
@@ -146,9 +166,13 @@ class ControlWindow(QWidget):
         self.form.addRow("Tên riêng", self.names_button)
         self.form.addRow("Nghe bằng", self.speech_model)
         self.form.addRow("Model Whisper", self.speech_whisper_file)
-        self.form.addRow("Repo QUAN", self.speech_quan_repo)
+        self.form.addRow("Token Hugging Face", hf_row)
+        self.form.addRow("Quyền model", hf_access_row)
+        self.hf_token_row = hf_row
+        self.hf_access_row = hf_access_row
         self.form.addRow("Repo HF ASR", self.speech_hf_repo)
         self.form.addRow("Repo Sherpa-ONNX", self.speech_sherpa_repo)
+        self.form.addRow("Repo Sherpa-ONNX offline", self.speech_tinyasr_repo)
         self.form.addRow("Video nói tiếng", self.speech_language)
         self.form.addRow("Giọng nói: hiện", self.speech_show)
         self.options_button = QPushButton("⚙\ufe0e  Phông, cỡ chữ, màu…")
@@ -200,9 +224,9 @@ class ControlWindow(QWidget):
         self.model.editingFinished.connect(self._apply)
         self.local_model.editingFinished.connect(self._apply)
         self.speech_whisper_file.editingFinished.connect(self._apply)
-        self.speech_quan_repo.editingFinished.connect(self._apply)
         self.speech_hf_repo.editingFinished.connect(self._apply)
         self.speech_sherpa_repo.editingFinished.connect(self._apply)
+        self.speech_tinyasr_repo.editingFinished.connect(self._apply)
         self._refresh_engine()
         self.set_running(False)
 
@@ -211,9 +235,12 @@ class ControlWindow(QWidget):
         self.form.setRowVisible(self.model, engine.id == "claude")
         self.form.setRowVisible(self.local_model, engine.id == "local")
         self.form.setRowVisible(self.speech_whisper_file, self.speech_model.currentData() == "whisper_custom")
-        self.form.setRowVisible(self.speech_quan_repo, self.speech_model.currentData() == "quan_custom")
+        quan_selected = self.speech_model.currentData() == "quan"
+        self.form.setRowVisible(self.hf_token_row, quan_selected)
+        self.form.setRowVisible(self.hf_access_row, quan_selected)
         self.form.setRowVisible(self.speech_hf_repo, self.speech_model.currentData() == "hf_custom")
         self.form.setRowVisible(self.speech_sherpa_repo, self.speech_model.currentData() == "sherpa_custom")
+        self.form.setRowVisible(self.speech_tinyasr_repo, self.speech_model.currentData() == "tinyasr_custom")
         self.form.setRowVisible(self.key_row, engine.needs_key)
         self.form.setRowVisible(self.names_button, engine.uses_names)
         self.key.clear()
@@ -237,9 +264,9 @@ class ControlWindow(QWidget):
         self.settings.claude_model = self.model.text().strip() or config.DEFAULT_CLAUDE_MODEL
         self.settings.local_model = self.local_model.text().strip()
         self.settings.speech_whisper_file = self.speech_whisper_file.text().strip()
-        self.settings.speech_quan_repo = self.speech_quan_repo.text().strip()
         self.settings.speech_hf_repo = self.speech_hf_repo.text().strip()
         self.settings.speech_sherpa_repo = self.speech_sherpa_repo.text().strip()
+        self.settings.speech_tinyasr_repo = self.speech_tinyasr_repo.text().strip()
         self._refresh_engine()
         self.changed.emit()
 
@@ -261,6 +288,23 @@ class ControlWindow(QWidget):
         self.key.clear()
         self.status.setText(f"Đã lưu khoá {ENGINES[self.settings.engine].name} vào {config.KEYCHAIN}.")
         self.changed.emit()
+
+    def _save_hf_token(self):
+        token = self.hf_token.text().strip()
+        if not token:
+            return
+        try:
+            config.save_hf_token(token)
+        except Exception as e:
+            self.status.setText(f"Không lưu được token vào {config.KEYCHAIN}: {e}")
+            return
+        self.hf_token.clear()
+        self.status.setText(f"Đã lưu Hugging Face token vào {config.KEYCHAIN}.")
+        self.changed.emit()
+
+    def _open_hf_access(self):
+        QDesktopServices.openUrl(QUrl("https://huggingface.co/qnguyen3/QUAN-Transcribe-1.0"))
+        QDesktopServices.openUrl(QUrl("https://huggingface.co/google/embeddinggemma-2"))
 
     def offer_models(self, names: list[str], downloading: bool = False):
         """Hiện nút tải khi còn thiếu model cho bộ dịch và phần nghe đang chọn."""
@@ -770,20 +814,24 @@ class Controller(QObject):
         self.stop_live()
         s = self.settings
         model, problem = self.speech_models.get(s.speech_model), ""
-        if s.speech_model == "whisper_custom":
+        if s.speech_model == "quan":
+            model = QuanModel(token=config.load_hf_token())
+        elif s.speech_model == "whisper_custom":
             model = WhisperModel(file=s.speech_whisper_file)
-        elif s.speech_model == "quan_custom":
-            model = QuanModel(s.speech_quan_repo)
         elif s.speech_model == "hf_custom":
             model = HuggingFaceASR(s.speech_hf_repo)
         elif s.speech_model == "sherpa_custom":
             model = SherpaASR(s.speech_sherpa_repo)
+        elif s.speech_model == "tinyasr_custom":
+            model = TinyASRONNX(s.speech_tinyasr_repo or TINYASR_DEFAULT_REPO)
         if missing := model.missing():
-            if s.speech_model in ("quan", "quan_custom"):
+            if s.speech_model == "quan":
                 problem = "Thiếu package QUAN-Transcribe. Cài bằng: python -m pip install -r requirements-quan.txt"
             elif s.speech_model == "hf_custom":
                 problem = "Thiếu Transformers ASR. Cài bằng: python -m pip install -r requirements-hf-asr.txt"
             elif s.speech_model == "sherpa_custom":
+                problem = "Thiếu Sherpa-ONNX. Cài bằng: python -m pip install -r requirements-sherpa-asr.txt"
+            elif s.speech_model == "tinyasr_custom":
                 problem = "Thiếu Sherpa-ONNX. Cài bằng: python -m pip install -r requirements-sherpa-asr.txt"
             else:
                 problem = f"Chưa có model nghe ({', '.join(missing)}). Mở cửa sổ Elumi rồi bấm “{download.BUTTON}”."
