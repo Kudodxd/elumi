@@ -41,8 +41,9 @@ class WhisperModel:
     SLOW = True
     START_TIMEOUT, TIMEOUT = 90.0, 30.0
 
-    def __init__(self, command=None):
+    def __init__(self, command=None, file=FILE):
         self._command = command
+        self.file = file
         self._process = None
         self._number = 0
         self._lock = threading.Lock()
@@ -52,7 +53,13 @@ class WhisperModel:
         return self._process is not None
 
     def missing(self) -> list[str]:
-        return [] if self._command or model_path(FILE).exists() else [FILE]
+        path = self._path()
+        return [] if self._command or path.exists() else [path.name]
+
+    def _path(self):
+        from pathlib import Path
+        path = Path(self.file).expanduser()
+        return path if path.is_absolute() else model_path(self.file)
 
     def load(self):
         with self._lock:
@@ -61,8 +68,8 @@ class WhisperModel:
 
     def _load(self):
         if self.missing():
-            raise SpeechError(f"Chưa có model nghe. Cần {FILE} trong thư mục {model_path(FILE).parent}, tải từ {PAGE}.")
-        command = self._command or [sys.executable, "-m", "man_dich.speech.whisper_worker", str(model_path(FILE))]
+            raise SpeechError(f"Chưa có model nghe. Cần {self.file} trong thư mục models hoặc nhập đường dẫn đầy đủ.")
+        command = self._command or [sys.executable, "-m", "man_dich.speech.whisper_worker", str(self._path())]
         self._process = p = subprocess.Popen(command, cwd=PROJECT_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL)
         self._replies: queue.Queue = queue.Queue()

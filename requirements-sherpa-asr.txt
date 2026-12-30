@@ -1,0 +1,3 @@
+# Backend Sherpa-ONNX, dùng với các model ONNX tương thích.
+sherpa-onnx>=1.12
+huggingface-hub>=0.24

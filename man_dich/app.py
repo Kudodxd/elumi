@@ -19,6 +19,10 @@ from .overlay import InPlaceOverlay, RegionFrame, RegionSelector, SpeechOverlay,
 from .session import LiveSession, RegionJob
 from .speech.asr import LANGUAGES
 from .speech.models import SPEECH_MODELS
+from .speech.quan import QuanModel
+from .speech.whisper import WhisperModel
+from .speech.huggingface import HuggingFaceASR
+from .speech.sherpa import SherpaASR
 from .speech.session import SpeechSession
 from .textutil import normalize
 from .translators import ENGINES, TranslateError, make_translator, parse_names
@@ -99,6 +103,10 @@ class ControlWindow(QWidget):
         self.speech_model = QComboBox()
         for name, (label, _) in SPEECH_MODELS.items():
             self.speech_model.addItem(label, name)
+        self.speech_model.addItem("Whisper tuỳ chọn (file model)", "whisper_custom")
+        self.speech_model.addItem("QUAN tuỳ chọn (repo Hugging Face)", "quan_custom")
+        self.speech_model.addItem("Model Hugging Face (Transformers)", "hf_custom")
+        self.speech_model.addItem("Model Sherpa-ONNX (Zipformer)", "sherpa_custom")
         self.speech_model.setCurrentIndex(self.speech_model.findData(settings.speech_model))
         self.speech_language = QComboBox()
         self.speech_language.addItem("Tự nhận ra", "")
@@ -113,6 +121,11 @@ class ControlWindow(QWidget):
         self.model = QLineEdit(settings.claude_model)
         self.local_model = QLineEdit(settings.local_model)
         self.local_model.setPlaceholderText("Mặc định, hoặc đường dẫn tới file .gguf")
+        self.speech_whisper_file = QLineEdit(settings.speech_whisper_file)
+        self.speech_whisper_file.setPlaceholderText("Đường dẫn model whisper.cpp (.bin)")
+        self.speech_quan_repo = QLineEdit(settings.speech_quan_repo)
+        self.speech_hf_repo = QLineEdit(settings.speech_hf_repo)
+        self.speech_sherpa_repo = QLineEdit(settings.speech_sherpa_repo)
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.setPlaceholderText("Dán khoá rồi bấm Lưu")
@@ -136,6 +149,10 @@ class ControlWindow(QWidget):
         self.names_button.clicked.connect(self._edit_names)
         self.form.addRow("Tên riêng", self.names_button)
         self.form.addRow("Nghe bằng", self.speech_model)
+        self.form.addRow("Model Whisper", self.speech_whisper_file)
+        self.form.addRow("Repo QUAN", self.speech_quan_repo)
+        self.form.addRow("Repo HF ASR", self.speech_hf_repo)
+        self.form.addRow("Repo Sherpa-ONNX", self.speech_sherpa_repo)
         self.form.addRow("Video nói tiếng", self.speech_language)
         self.form.addRow("Giọng nói: hiện", self.speech_show)
         self.options_button = QPushButton("⚙\ufe0e  Phông, cỡ chữ, màu…")
@@ -186,6 +203,10 @@ class ControlWindow(QWidget):
         self.speech_show.currentIndexChanged.connect(self._apply)
         self.model.editingFinished.connect(self._apply)
         self.local_model.editingFinished.connect(self._apply)
+        self.speech_whisper_file.editingFinished.connect(self._apply)
+        self.speech_quan_repo.editingFinished.connect(self._apply)
+        self.speech_hf_repo.editingFinished.connect(self._apply)
+        self.speech_sherpa_repo.editingFinished.connect(self._apply)
         self._refresh_engine()
         self.set_running(False)
 
@@ -193,6 +214,10 @@ class ControlWindow(QWidget):
         engine = ENGINES[self.settings.engine]
         self.form.setRowVisible(self.model, engine.id == "claude")
         self.form.setRowVisible(self.local_model, engine.id == "local")
+        self.form.setRowVisible(self.speech_whisper_file, self.speech_model.currentData() == "whisper_custom")
+        self.form.setRowVisible(self.speech_quan_repo, self.speech_model.currentData() == "quan_custom")
+        self.form.setRowVisible(self.speech_hf_repo, self.speech_model.currentData() == "hf_custom")
+        self.form.setRowVisible(self.speech_sherpa_repo, self.speech_model.currentData() == "sherpa_custom")
         self.form.setRowVisible(self.key_row, engine.needs_key)
         self.form.setRowVisible(self.names_button, engine.uses_names)
         self.key.clear()
@@ -215,6 +240,10 @@ class ControlWindow(QWidget):
         self.settings.speech_show = self.speech_show.currentData()
         self.settings.claude_model = self.model.text().strip() or config.DEFAULT_CLAUDE_MODEL
         self.settings.local_model = self.local_model.text().strip()
+        self.settings.speech_whisper_file = self.speech_whisper_file.text().strip()
+        self.settings.speech_quan_repo = self.speech_quan_repo.text().strip()
+        self.settings.speech_hf_repo = self.speech_hf_repo.text().strip()
+        self.settings.speech_sherpa_repo = self.speech_sherpa_repo.text().strip()
         self._refresh_engine()
         self.changed.emit()
 
@@ -744,9 +773,24 @@ class Controller(QObject):
         """Nghe tiếng của máy, hiện lời gốc và bản dịch gần đáy màn hình đang dùng."""
         self.stop_live()
         s = self.settings
-        model, problem = self.speech_models[s.speech_model], ""
+        model, problem = self.speech_models.get(s.speech_model), ""
+        if s.speech_model == "whisper_custom":
+            model = WhisperModel(file=s.speech_whisper_file)
+        elif s.speech_model == "quan_custom":
+            model = QuanModel(s.speech_quan_repo)
+        elif s.speech_model == "hf_custom":
+            model = HuggingFaceASR(s.speech_hf_repo)
+        elif s.speech_model == "sherpa_custom":
+            model = SherpaASR(s.speech_sherpa_repo)
         if missing := model.missing():
-            problem = f"Chưa có model nghe ({', '.join(missing)}). Mở cửa sổ Elumi rồi bấm “{download.BUTTON}”."
+            if s.speech_model in ("quan", "quan_custom"):
+                problem = "Thiếu package QUAN-Transcribe. Cài bằng: python -m pip install -r requirements-quan.txt"
+            elif s.speech_model == "hf_custom":
+                problem = "Thiếu Transformers ASR. Cài bằng: python -m pip install -r requirements-hf-asr.txt"
+            elif s.speech_model == "sherpa_custom":
+                problem = "Thiếu Sherpa-ONNX. Cài bằng: python -m pip install -r requirements-sherpa-asr.txt"
+            else:
+                problem = f"Chưa có model nghe ({', '.join(missing)}). Mở cửa sổ Elumi rồi bấm “{download.BUTTON}”."
         try:
             translator = None if s.speech_show == "source" else self._get_translator()
         except TranslateError as e:

@@ -21,7 +21,7 @@ API_KEYS = {
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
 DEFAULT_ENGINE = "local"
 ENGINES = ("local", "local7b", "apple", "google", "deepl", "claude")
-SPEECH_MODELS = ("qwen", "whisper", "quan")
+SPEECH_MODELS = ("qwen", "whisper", "quan", "whisper_custom", "quan_custom", "hf_custom", "sherpa_custom")
 EDGES = ("none", "shadow", "raised", "depressed", "outline")  # cạnh ký tự của phụ đề
 SHOWS = ("both", "translation", "source")  # khi dịch giọng nói: hiện cả hai, chỉ bản dịch, chỉ lời gốc
 
@@ -52,6 +52,10 @@ class Settings:
     speech_width: int = 0
     speech_height: int = 0
     speech_model: str = SPEECH_MODELS[0]
+    speech_whisper_file: str = ""  # file model whisper.cpp tuỳ chọn
+    speech_quan_repo: str = "qnguyen3/QUAN-Transcribe-1.0"  # repo Hugging Face cùng kiến trúc QUAN
+    speech_hf_repo: str = "openai/whisper-small"
+    speech_sherpa_repo: str = "Kaisye/VietNote-Zipformer-78M-Streaming"
     speech_language: str = ""  # tên ngôn ngữ theo Qwen3-ASR; rỗng là để máy tự nhận ra
     speech_show: str = "both"
     names: str = ""  # bảng tên riêng cho model trên máy, mỗi dòng “白月 = Bạch Nguyệt”
@@ -88,6 +92,14 @@ class Settings:
                 setattr(self, name, 0)
         if self.speech_model not in SPEECH_MODELS:
             self.speech_model = SPEECH_MODELS[0]
+        if not isinstance(self.speech_whisper_file, str):
+            self.speech_whisper_file = ""
+        if not isinstance(self.speech_quan_repo, str) or not self.speech_quan_repo.strip():
+            self.speech_quan_repo = "qnguyen3/QUAN-Transcribe-1.0"
+        if not isinstance(self.speech_hf_repo, str) or not self.speech_hf_repo.strip():
+            self.speech_hf_repo = "openai/whisper-small"
+        if not isinstance(self.speech_sherpa_repo, str) or not self.speech_sherpa_repo.strip():
+            self.speech_sherpa_repo = "Kaisye/VietNote-Zipformer-78M-Streaming"
         if not isinstance(self.speech_language, str) or not self.speech_language.isalpha():
             self.speech_language = ""
         if self.speech_show not in SHOWS:
