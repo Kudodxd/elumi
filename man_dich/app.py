@@ -103,10 +103,6 @@ class ControlWindow(QWidget):
         self.speech_model = QComboBox()
         for name, (label, _) in SPEECH_MODELS.items():
             self.speech_model.addItem(label, name)
-        self.speech_model.addItem("Whisper tuỳ chọn (file model)", "whisper_custom")
-        self.speech_model.addItem("QUAN tuỳ chọn (repo Hugging Face)", "quan_custom")
-        self.speech_model.addItem("Model Hugging Face (Transformers)", "hf_custom")
-        self.speech_model.addItem("Model Sherpa-ONNX (Zipformer)", "sherpa_custom")
         self.speech_model.setCurrentIndex(self.speech_model.findData(settings.speech_model))
         self.speech_language = QComboBox()
         self.speech_language.addItem("Tự nhận ra", "")

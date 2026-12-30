@@ -68,7 +68,8 @@ class WhisperModel:
 
     def _load(self):
         if self.missing():
-            raise SpeechError(f"Chưa có model nghe. Cần {self.file} trong thư mục models hoặc nhập đường dẫn đầy đủ.")
+            source = f", tải từ {PAGE}" if self.file == FILE else " hoặc nhập đường dẫn đầy đủ"
+            raise SpeechError(f"Chưa có model nghe. Cần {self.file} trong thư mục models{source}.")
         command = self._command or [sys.executable, "-m", "man_dich.speech.whisper_worker", str(self._path())]
         self._process = p = subprocess.Popen(command, cwd=PROJECT_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL)
